@@ -16,7 +16,7 @@ UPSTREAM6=${UPSTREAM6:-no}
 # admin left out (OPENVPN=no...) back on at every update a router triggers. A
 # switch given in the environment still wins. Only these names, only yes/no.
 OMR_INSTALL_OPTIONS=/etc/openmptcprouter-vps-admin/install-options
-OMR_OPTION_NAMES="OBFS V2RAY_PLUGIN V2RAY XRAY SHADOWSOCKS SHADOWSOCKS_GO TLS OMR_ADMIN OMR_METRICS OMR_AI MLVPN MQVPN OPENVPN OPENVPN_BONDING SOFTETHERVPN DSVPN WIREGUARD FAIL2BAN TRAFFIC_LOG BPFTUNE NOINTERNET GRETUNNELS LANROUTES SPEEDTEST IPERF GLORYTUN_UDP GLORYTUN_TCP"
+OMR_OPTION_NAMES="OBFS V2RAY_PLUGIN V2RAY XRAY SHADOWSOCKS SHADOWSOCKS_GO TLS OMR_ADMIN OMR_METRICS OMR_AI MLVPN MQVPN OPENVPN OPENVPN_BONDING SOFTETHERVPN DSVPN WIREGUARD AMNEZIAWG FAIL2BAN TRAFFIC_LOG BPFTUNE NOINTERNET GRETUNNELS LANROUTES SPEEDTEST IPERF GLORYTUN_UDP GLORYTUN_TCP"
 if [ -f "$OMR_INSTALL_OPTIONS" ]; then
 	while IFS='=' read -r _opt_name _opt_value; do
 		case "$_opt_name" in ""|*[!A-Z0-9_]*) continue ;; esac
@@ -60,6 +60,7 @@ SOFTETHERVPN_PASS_ADMIN=${SOFTETHERVPN_PASS_ADMIN:-$(od -vN "16" -An -tx1 /dev/u
 SOFTETHERVPN_PASS_USER=${SOFTETHERVPN_PASS_USER:-$(od -vN "16" -An -tx1 /dev/urandom | tr '[:lower:]' '[:upper:]' | tr -d " \n")}
 DSVPN=${DSVPN:-yes}
 WIREGUARD=${WIREGUARD:-yes}
+AMNEZIAWG=${AMNEZIAWG:-no}
 FAIL2BAN=${FAIL2BAN:-yes}
 # Opt-in, and kept once chosen: the updates a router triggers (omr-update) run
 # this script without any setting, which would otherwise switch it off again.
@@ -106,13 +107,13 @@ MLVPN_VERSION="8aa1b16d843ea68734e2520e39a34cb7f3d61b2b"
 MLVPN_BINARY_VERSION="3.0.0+20211028.git.ddafba3"
 OBFS_VERSION="486bebd9208539058e57e23a12f23103016e09b4"
 OBFS_BINARY_VERSION="0.0.5-1"
-OMR_ADMIN_VERSION="5ad607914109ab839bcc8ea5225e73355c4abf86"
-OMR_ADMIN_BINARY_VERSION="0.19+20261125"
+OMR_ADMIN_VERSION="5f6ff404fb636c8255c7b37f36e87568c77e99a9"
+OMR_ADMIN_BINARY_VERSION="0.19+20261208"
 # Debian 13's python3-fastapi: pip installs the same release elsewhere
 FASTAPI_VERSION="0.115.11"
 DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
-MQVPN_VERSION="0.19.2+20261112-1"
+MQVPN_VERSION="0.22.0+20261208-1"
 OPENVPN_BINARY_VERSION="2.7.8+mptcp.20261015.g5f3fa84~trixie"
 IPERF_VERSION="3.22-0.1"
 V2RAY_VERSION="5.54.2"
@@ -138,7 +139,7 @@ VPSURL="https://www.openmptcprouter.com/"
 REPO="repo.openmptcprouter.com"
 CHINA=${CHINA:-no}
 
-OMR_VERSION="0.1102-rolling-test"
+OMR_VERSION="0.1103-rolling-test"
 
 DIR=$( pwd )
 #"
@@ -1000,14 +1001,14 @@ elif [ "$KERNEL" = "6.18" ] || [ "$KERNEL" = "7.3" ]; then
 	#set_grub_default_kernel "${KERNEL_VERSION}" "${PSABI}-xanmod"
 	# 20260730 was built for x86-64-v3 under every name: its x64v1 and x64v2
 	# packages did not boot on a CPU without AVX2 (Ysurac/openmptcprouter#4407)
-	KERNEL_VERSION="6.18.65"
-	KERNEL_REV="20261124"
+	KERNEL_VERSION="6.18.67"
+	KERNEL_REV="20261207"
 	# The GitHub release of this build, for when ${VPSURL}kernel/ lacks it
-	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261124-42-c0afa79/"
+	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261207-46-8030cfb/"
 	if [ "$KERNEL" = "7.3" ]; then
-		KERNEL_VERSION="7.3.6"
-		KERNEL_REV="20261124"
-		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261124-43-7936341/"
+		KERNEL_VERSION="7.3.8"
+		KERNEL_REV="20261207"
+		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261207-47-d718b78/"
 	fi
 	#if [ "$CHINA" = "yes" ]; then
 	#	wget -O /tmp/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb https://sourceforge.net/projects/xanmod/files/releases/lts/${KERNEL_VERSION}-xanmod1/${KERNEL_VERSION}-${PSABI}-xanmod1/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb
@@ -1540,6 +1541,17 @@ if [ "$OMR_ADMIN" = "yes" ]; then
 	if [ "$OMR_METRICS" = "yes" ]; then
 		mkdir -p /usr/share/omr-admin
 		wget -O /usr/share/omr-admin/omr_metrics.py https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/omr_metrics.py
+	fi
+	# omr_bgp.py, installed by install_omr-bgp.sh only, was never updated:
+	# its fixes stayed out of every VPS but by running that script again,
+	# which restarts bird. Checked before it replaces the live one.
+	if [ -f /usr/share/omr-admin/omr_bgp.py ]; then
+		if wget -O /usr/share/omr-admin/omr_bgp.py.new https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/omr_bgp.py \
+		    && python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' /usr/share/omr-admin/omr_bgp.py.new; then
+			mv -f /usr/share/omr-admin/omr_bgp.py.new /usr/share/omr-admin/omr_bgp.py
+		else
+			rm -f /usr/share/omr-admin/omr_bgp.py.new
+		fi
 	fi
 	if [ "$OMR_AI" = "yes" ]; then
 		wget -O /tmp/install_omr-ai.sh https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/install_omr-ai.sh
@@ -2097,6 +2109,63 @@ if [ "$WIREGUARD" = "yes" ]; then
 	umask 0022
 	systemctl enable wg-quick@client-wg0
 	echo "Install wireguard done"
+fi
+
+# AmneziaWG: the routers' MPTCP over VPN tunnels when DPI blocks WireGuard.
+# wg-awg0 is in the "wg*" VPN interfaces of the firewall.
+AWG_MODULE_VERSION="v3.1.20261113-02"
+AWG_TOOLS_VERSION="v3.1.20260812"
+if [ "$AMNEZIAWG" = "yes" ]; then
+	echo "Install AmneziaWG"
+	rm -f /var/lib/dpkg/lock
+	rm -f /var/lib/dpkg/lock-frontend
+	# Built once per version: this script runs again at each update
+	if [ "$(cat /etc/amnezia/amneziawg/.omr-version 2>/dev/null)" != "${AWG_MODULE_VERSION} ${AWG_TOOLS_VERSION}" ]; then
+		apt-get -y install --no-install-recommends build-essential dkms git
+		rm -rf /tmp/amneziawg-linux-kernel-module /tmp/amneziawg-tools
+		git clone -b ${AWG_MODULE_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git /tmp/amneziawg-linux-kernel-module
+		dkms remove -m amneziawg -v 1.0.0 --all >/dev/null 2>&1 || true
+		rm -rf /usr/src/amneziawg-1.0.0
+		make -C /tmp/amneziawg-linux-kernel-module/src dkms-install
+		dkms add -m amneziawg -v 1.0.0
+		# Every kernel with its headers: the one installed above isn't running yet
+		for kdir in /lib/modules/*; do
+			[ -d "$kdir/build" ] && { dkms install -m amneziawg -v 1.0.0 -k "${kdir##*/}" || echo "AmneziaWG module not built for ${kdir##*/}"; }
+		done
+		git clone -b ${AWG_TOOLS_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/amneziawg-tools
+		make -C /tmp/amneziawg-tools/src
+		make -C /tmp/amneziawg-tools/src install WITH_WGQUICK=yes WITH_SYSTEMDUNITS=yes
+		rm -rf /tmp/amneziawg-linux-kernel-module /tmp/amneziawg-tools
+		[ -x /usr/bin/awg ] && echo "${AWG_MODULE_VERSION} ${AWG_TOOLS_VERSION}" > /etc/amnezia/amneziawg/.omr-version
+	fi
+	umask 077
+	if [ -x /usr/bin/awg ] && [ ! -f /etc/amnezia/amneziawg/wg-awg0.conf ]; then
+		mkdir -p /etc/amnezia/amneziawg
+		cd /etc/amnezia/amneziawg
+		awg genkey | tee vpn-server-private.key | awg pubkey > vpn-server-public.key
+		# This server's own obfuscation, given to the routers by /config:
+		# padding of the handshake messages (S1+56 is not S2, or both
+		# messages would have the same size) and 4 distinct message types
+		AWG_S1=$(shuf -i 15-150 -n 1)
+		AWG_S2=$(shuf -i 15-150 -n 1)
+		[ "$((AWG_S1 + 56))" = "$AWG_S2" ] && AWG_S2=$((AWG_S2 + 1))
+		AWG_H="$(shuf -i 5-2147483647 -n 4 | awk '{print "H" NR " = " $1}')"
+		cat > /etc/amnezia/amneziawg/wg-awg0.conf <<-EOF
+		[Interface]
+		PrivateKey = $(cat /etc/amnezia/amneziawg/vpn-server-private.key | tr -d "\n")
+		ListenPort = 65313
+		Address = 10.255.245.1/24
+		Jc = $(shuf -i 3-10 -n 1)
+		Jmin = $(shuf -i 40-80 -n 1)
+		Jmax = $(shuf -i 500-1000 -n 1)
+		S1 = ${AWG_S1}
+		S2 = ${AWG_S2}
+		${AWG_H}
+		EOF
+	fi
+	umask 0022
+	[ -f /etc/amnezia/amneziawg/wg-awg0.conf ] && systemctl enable awg-quick@wg-awg0
+	echo "Install AmneziaWG done"
 fi
 
 if systemctl -q is-active mqvpn.service 2>/dev/null; then
@@ -3219,6 +3288,11 @@ else
 	if [ "$WIREGUARD" = "yes" ]; then
 		echo 'Restarting WireGuard'
 		restart_or_warn wg-quick@wg0
+		echo 'done'
+	fi
+	if [ "$AMNEZIAWG" = "yes" ] && [ -f /etc/amnezia/amneziawg/wg-awg0.conf ]; then
+		echo 'Restarting AmneziaWG'
+		restart_or_warn awg-quick@wg-awg0
 		echo 'done'
 	fi
 	# Its package upgrade stops it and does not start it again (debconf

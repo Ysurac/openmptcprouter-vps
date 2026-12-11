@@ -1,3 +1,17 @@
+omr-server (0.1103) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.67 build 20261207
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.8 build 20261207
+    * debian9-x86_64.sh: install AmneziaWG (opt-in with AMNEZIAWG=yes, kept once chosen), for the routers' MPTCP over VPN when DPI blocks WireGuard: the kernel module through DKMS for every kernel with headers and the awg tools, built again only when their version changes; wg-awg0 listens on 65313 with 10.255.245.1/24 and this server's own random obfuscation (Jc, Jmin, Jmax, S1, S2, H1 to H4)
+    * shorewall4/snat, nftables/omr.nft: masquerade 10.255.245.0/24, the AmneziaWG clients
+    * debian9-x86_64.sh: update omr_bgp.py when installed (checked before it replaces the live one). Only install_omr-bgp.sh wrote it, so its fixes never reached a VPS but by running that script again, which restarts bird
+    * Update MQVPN to 0.22.0+20261208-1 (MQVPN_VERSION), from 0.19.2 through 0.20 and 0.21: post-quantum hybrid key exchange (X25519MLKEM768) when both ends run 0.21 or later, per-flow queues when the paths are full (the largest flow loses packets first), redundant mode duplicates dropped by the server (needs 0.22 on both ends), reorder on its own Context ID (a router still on an older mqvpn connects without reorder), ICMP error and rate-limit fixes, xquic fixes (dead-path resend, PMTUD, scheduler cost). The OMR debs are still mqvpn and libmqvpn4; the mqvpn package now creates a "mqvpn" group and ships mqvpnctl and mqvpn-server-info
+    * debian/control: depend on mqvpn 0.22.0+20261208-1
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261208 (5f6ff40): /amneziawg (wg-awg0, its peers kept per user, its settings in /config), WireGuard and AmneziaWG preshared keys, /vpnips stale and MQVPN session addresses taken over, /remove_user answers partial when a service kept the user, /token 503 on an unreadable config, /vxlan reserves AmneziaWG's port, startup work once per worker, BGP retry every 5 min, metrics damped trend with an MLP correction and per-user JSON storage, audit fixes
+    * debian/control: depend on omr-vps-admin 0.19+20261208 or later
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Fri, 11 Dec 2026 00:00:00 +0100
+
 omr-server (0.1102) unstable; urgency=medium
 
     * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.65 build 20261124 (every PSABI from the same day, so the x64v2 build date exception is gone)

@@ -109,8 +109,13 @@ OBFS_VERSION="486bebd9208539058e57e23a12f23103016e09b4"
 OBFS_BINARY_VERSION="0.0.5-1"
 OMR_ADMIN_VERSION="5f6ff404fb636c8255c7b37f36e87568c77e99a9"
 OMR_ADMIN_BINARY_VERSION="0.19+20261208"
-# Debian 13's python3-fastapi: pip installs the same release elsewhere
-FASTAPI_VERSION="0.115.11"
+# The FastAPI and Starlette pip installs where Debian 13's packages are not
+# available. Not python3-fastapi's 0.115.11 any more: it keeps Starlette
+# below 0.47, without the fixes of CVE-2026-48710 (1.0.1) and CVE-2026-54283
+# (1.3.1), which Debian 13 has in its python3-starlette. Both are the last
+# releases for Python 3.10 (Ubuntu 22.04).
+FASTAPI_VERSION="0.162.5"
+STARLETTE_VERSION="1.7.0"
 DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
 MQVPN_VERSION="0.22.0+20261208-1"
@@ -1429,16 +1434,17 @@ if [ "$OMR_ADMIN" = "yes" ]; then
 		apt-get -y install python3-jsonschema python3-fastapi python3-python-multipart python3-starlette
 	elif [ "$ID" = "debian" ] && [ "$VERSION_ID" = "12" ]; then
 		#pip3 -q install netjsonconfig --break-system-packages
-		pip3 -q install "fastapi==${FASTAPI_VERSION}" --break-system-packages
+		pip3 -q install "fastapi==${FASTAPI_VERSION}" "starlette==${STARLETTE_VERSION}" --break-system-packages
 		pip3 -q install jsonschema -U --break-system-packages
 		pip3 -q install python-multipart jinja2 -U --break-system-packages
 		pip3 -q install starlette --break-system-packages
 	else
 		#pip3 -q install netjsonconfig
-		# Python 3.7 (Debian 10) has no such release: the newest it can take,
-		# 0.103. Not the 0.99.1 pinned here before: below 0.100 Query()
-		# ignores the pattern= checks omradmin.py validates its input with.
-		pip3 -q install "fastapi==${FASTAPI_VERSION}" || pip3 -q install fastapi -U
+		# Python 3.9 and older (Debian 10 and 11, Ubuntu 20.04) have no such
+		# releases: the newest FastAPI they can take, 0.103 on Python 3.7, with
+		# a Starlette below 1.0. Not the 0.99.1 pinned here before: below 0.100
+		# Query() ignores the pattern= checks omradmin.py validates its input with.
+		pip3 -q install "fastapi==${FASTAPI_VERSION}" "starlette==${STARLETTE_VERSION}" || pip3 -q install fastapi -U
 		pip3 -q install jsonschema -U
 		pip3 -q install python-multipart jinja2 -U
 		pip3 -q install starlette

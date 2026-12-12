@@ -260,6 +260,43 @@ omr_admin_from_github() {
 	return 1
 }
 
+# Build iperf3 ${IPERF_VERSION} with the Debian packaging of the OMR deb and
+# install it, where that deb (Debian forky's build: glibc >= 2.38, libssl3t64)
+# can't be installed. The releases' own iperf3, 3.9 on Ubuntu 22.04 and 3.12
+# on Debian 12, lacks the fixes of CVE-2026-71218 (3.18) and CVE-2026-71217
+# (3.22): a client can make the server allocate any amount of memory.
+# Nothing to do when that version is installed already: omr-update runs this
+# script at every update. Called as an `if` condition, so set -e is off:
+# every step is chained. Returns 1 when it could not be built or installed,
+# e.g. where there is no debhelper 13 (Debian 10, Ubuntu 20.04).
+iperf3_from_source() {
+	[ "$(dpkg-query -W -f='${Version}' iperf3 2>/dev/null)" = "${IPERF_VERSION}" ] &&
+		[ "$(dpkg-query -W -f='${Version}' libiperf0 2>/dev/null)" = "${IPERF_VERSION}" ] && return 0
+	# Upstream version, without the Debian revision
+	_iperf_src="iperf-${IPERF_VERSION%-*}"
+	_iperf_tmp=$(mktemp -d) || return 1
+	# build-essential first: mk-build-deps installs its dummy package with
+	# "apt-get -f install", whose resolver (apt 3.0, Debian 13) removed the
+	# dummy rather than install build-essential, and nothing was installed
+	if apt-get -y install xz-utils devscripts equivs build-essential &&
+		wget -O "$_iperf_tmp/$_iperf_src.tar.gz" "https://github.com/esnet/iperf/releases/download/${IPERF_VERSION%-*}/$_iperf_src.tar.gz" &&
+		tar xzf "$_iperf_tmp/$_iperf_src.tar.gz" -C "$_iperf_tmp" &&
+		wget --waitretry=1 --read-timeout=20 --timeout=15 -t 5 --no-dns-cache -O "$_iperf_tmp/iperf3.debian.tar.xz" "https://www.openmptcprouter.com/debian/iperf3_${IPERF_VERSION}.debian.tar.xz" &&
+		tar xJf "$_iperf_tmp/iperf3.debian.tar.xz" -C "$_iperf_tmp/$_iperf_src" &&
+		echo "Install iperf3 dependencies..." &&
+		(cd "$_iperf_tmp/$_iperf_src" && mk-build-deps --install --tool "apt-get -o Debug::pkgProblemResolver=yes --no-install-recommends -y") &&
+		echo "Build iperf3 package...." &&
+		(cd "$_iperf_tmp/$_iperf_src" && dpkg-buildpackage -b -us -uc >/dev/null 2>&1) &&
+		echo "Install iperf3 package..." &&
+		dpkg -i "$_iperf_tmp/libiperf0_${IPERF_VERSION}_${ARCH}.deb" "$_iperf_tmp/iperf3_${IPERF_VERSION}_${ARCH}.deb" >/dev/null 2>&1; then
+		rm -rf "$_iperf_tmp"
+		return 0
+	fi
+	rm -rf "$_iperf_tmp"
+	echo "Error: could not build iperf3 ${IPERF_VERSION}" >&2
+	return 1
+}
+
 # Restart units at the end of an update. One that fails to restart is
 # reported, not fatal: under set -e it ended the script there, before the
 # nftables ruleset rewritten above was loaded and omr-admin resynced its chains.
@@ -1084,38 +1121,7 @@ if [ "$IPERF" = "yes" ] && [ "$CHINA" != "yes" ]; then
 	#chmod 644 /lib/systemd/system/iperf3.service
 	echo "Install iperf3"
 	[ "$ARCH" = "amd64" ] && apt-get -y remove omr-iperf3 omr-libiperf0 >/dev/null 2>&1
-	if [ "$SOURCES" = "yes" ]; then
-		apt-get -y remove iperf3 libiperf0
-		# build-essential first: mk-build-deps installs its dummy package with
-		# "apt-get -f install", whose resolver (apt 3.0, Debian 13) removed the
-		# dummy rather than install build-essential, and nothing was installed
-		apt-get -y install xz-utils devscripts equivs build-essential
-		# Upstream version, without the Debian revision
-		IPERF_SOURCE_VERSION="${IPERF_VERSION%-*}"
-		cd /tmp
-		rm -rf iperf-${IPERF_SOURCE_VERSION}
-		wget https://github.com/esnet/iperf/releases/download/${IPERF_SOURCE_VERSION}/iperf-${IPERF_SOURCE_VERSION}.tar.gz
-		tar xzf iperf-${IPERF_SOURCE_VERSION}.tar.gz
-		cd iperf-${IPERF_SOURCE_VERSION}
-		wget --waitretry=1 --read-timeout=20 --timeout=15 -t 5 --continue --no-dns-cache https://www.openmptcprouter.com/debian/iperf3_${IPERF_VERSION}.debian.tar.xz
-		tar xJf iperf3_${IPERF_VERSION}.debian.tar.xz
-		sleep 1
-		echo "Install iperf3 dependencies..."
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		mk-build-deps --install --tool "apt-get -o Debug::pkgProblemResolver=yes --no-install-recommends -y"
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		echo "Build iperf3 package...."
-		dpkg-buildpackage -b -us -uc >/dev/null 2>&1
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		cd /tmp
-		echo "Install iperf3 package..."
-		dpkg -i iperf3_*.deb libiperf0_*.deb >/dev/null 2>&1
-		rm -rf iperf-${IPERF_SOURCE_VERSION}
-		rm -f iperf* libiperf*
-	elif [ "$ID" = "debian" ] && [ "$VERSION_ID" = "13" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; }; then
+	if [ "$SOURCES" != "yes" ] && [ "$ID" = "debian" ] && [ "$VERSION_ID" = "13" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; }; then
 		# Debian forky's build, it installs as is on trixie (glibc >= 2.38,
 		# libssl3t64). Both packages are asked for: iperf3 alone would pull
 		# trixie's libiperf0 3.18. Downloaded when the repository lacks it
@@ -1130,7 +1136,7 @@ if [ "$IPERF" = "yes" ] && [ "$CHINA" != "yes" ]; then
 			fi
 			rm -f /tmp/libiperf0_${IPERF_VERSION}_${ARCH}.deb /tmp/iperf3_${IPERF_VERSION}_${ARCH}.deb
 		fi
-	else
+	elif ! iperf3_from_source; then
 		apt-get -y install iperf3 libiperf0
 	fi
 	if [ ! -f "/etc/iperf3/private.pem" ]; then

@@ -1,3 +1,18 @@
+omr-server (0.1104) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.68 build 20261218
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.9 build 20261218
+    * debian9-x86_64.sh: update openvpn to 2.7.10+mptcp.20261214.g7699fed (OPENVPN_BINARY_VERSION, from 2.7.8), the OMR MPTCP build for Debian 13 amd64 and arm64. Its download file name now keeps "~trixie" like the package version (2.7.8 was published as ".trixie"), so the installer no longer rewrites it
+    * debian9-x86_64.sh: updates restart openvpn@bonding1 to 8 (OPENVPN_BONDING=yes) along with tun0 and tun1, so an openvpn upgrade reaches them instead of leaving them on the old binary until the next reboot
+    * omr-service: a routed MQVPN user's LAN (mqvpn_routed) is routed to mqvpn0 itself, which sends it to the session that last sent from it, so the two routers of an HA pair can share one LAN (a route via one of them was replaced by the other one's every 10 s); another user's same LAN is left out
+    * nftables/omr.nft: masquerade a router's LAN in the rest of 10.0.0.0/8 or in 100.64.0.0/10 (a routed MQVPN LAN the router does not masquerade) when it comes from a tunnel; a VPS's own 10/8 address (a cloud private network) is not touched
+    * debian9-x86_64.sh: update MQVPN to 0.24.0+20261218-1 (MQVPN_VERSION, from 0.22.0), amd64 and arm64; libmqvpn4 keeps its name
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261218 (39d6c8d): /mqvpn_routed (a router's LANs routed through MQVPN, HA pairs sharing one LAN through lan_group), /firewall_rules, the administrator's username on /firewall* and /backup* to act on a router's, MQVPN user_routes written again at startup and on re-enable and dropped with a removed user, /bgp refuses a scoped IPv6 address, /backuppost under the config lock, metrics clamp and clock skew fixes
+    * debian9-x86_64.sh: python3-aiofiles no longer installed, omr-admin does not use it
+    * debian/control: depend on omr-vps-admin 0.19+20261218 or later
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Fri, 18 Dec 2026 00:00:00 +0100
+
 omr-server (0.1103) unstable; urgency=medium
 
     * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.67 build 20261207

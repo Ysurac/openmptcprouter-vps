@@ -102,7 +102,13 @@ cat > "$TMPDIR/etc/openmptcprouter-vps-admin/omr-admin-config.json" <<'JSON'
   "openmptcprouter": {"username": "openmptcprouter", "vpnremoteip": "10.255.255.2",
     "lanips": ["192.168.1.1/24", "0.0.0.0/0", "10.255.252.0/24", "10.0.0.0/8", "8.8.8.0/24"]},
   "user2": {"username": "user2", "vpnremoteip": "10.255.255.6",
-    "lanips": ["192.168.1.1/24", "172.16.5.1/24", "100.64.1.1/24"]}
+    "lanips": ["192.168.1.1/24", "172.16.5.1/24", "100.64.1.1/24"]},
+  "ha1": {"username": "ha1", "vpnremoteip": "10.255.220.2", "mqvpn_routed": true,
+    "lanips": ["192.168.50.1/24"]},
+  "ha2": {"username": "ha2", "vpnremoteip": "10.255.220.3", "mqvpn_routed": true,
+    "lanips": ["192.168.50.1/24"]},
+  "user3": {"username": "user3", "vpnremoteip": "10.255.255.10",
+    "lanips": ["192.168.50.1/24"]}
 }]}
 JSON
 printf 'iroute 192.168.100.0 255.255.255.0\n' > "$TMPDIR/etc/openvpn/ccd/openmptcprouter"
@@ -120,6 +126,7 @@ printf 'iroute 172.16.5.0 255.255.255.0\n' > "$TMPDIR/etc/openvpn/ccd/user2"
             8.8.8.0/24) net=8.8.8.0/24 mask=255.255.255.0 ;;
             172.16.5.1/24) net=172.16.5.0/24 mask=255.255.255.0 ;;
             100.64.1.1/24) net=100.64.1.0/24 mask=255.255.255.0 ;;
+            192.168.50.1/24) net=192.168.50.0/24 mask=255.255.255.0 ;;
         esac
         printf 'Netmask:   %s = x\nNetwork:   %s\n' "$mask" "$net"
     }
@@ -141,6 +148,13 @@ assert_contains "a 172.16.0.0/12 LAN is routed" \
     'ip <r> <replace> <172.16.5.0/24> <via> <10.255.255.6>' "$lan_calls"
 assert_contains "a 100.64.0.0/10 LAN is routed" \
     'ip <r> <replace> <100.64.1.0/24> <via> <10.255.255.6>' "$lan_calls"
+assert_contains "a routed MQVPN LAN goes to mqvpn0 itself" \
+    'ip <r> <replace> <192.168.50.0/24> <dev> <mqvpn0>' "$lan_calls"
+if grep -Fq '<192.168.50.0/24> <via>' <<< "$lan_calls"; then
+    fail "a routed MQVPN LAN is never routed via one router"
+else
+    pass "a routed MQVPN LAN is never routed via one router"
+fi
 for bad in 0.0.0.0/0 10.255.252.0/24 10.0.0.0/8 8.8.8.0/24; do
     if grep -Fq "<$bad>" <<< "$lan_calls" \
         || grep -Fq "iroute ${bad%/*} " "$TMPDIR/etc/openvpn/ccd/openmptcprouter"; then
@@ -374,9 +388,9 @@ lan_calls="$(bash -c '
 first="$(sed -n '1,/^-- same config$/p' <<< "$lan_calls")"
 second="$(sed -n '/^-- same config$/,/^-- changed config$/p' <<< "$lan_calls")"
 third="$(sed -n '/^-- changed config$/,$p' <<< "$lan_calls")"
-if [ "$(grep -c jq-call <<< "$first")" = 4 ] && [ "$(grep -c ipcalc-call <<< "$first")" = 3 ] \
+if [ "$(grep -c jq-call <<< "$first")" = 5 ] && [ "$(grep -c ipcalc-call <<< "$first")" = 3 ] \
     && [ "$(grep -c -e jq-call -e ipcalc-call <<< "$second")" = 0 ] \
-    && [ "$(grep -c jq-call <<< "$third")" = 4 ]; then
+    && [ "$(grep -c jq-call <<< "$third")" = 5 ]; then
     pass "the config is parsed again only when it changed"
 else
     fail "the config is parsed again only when it changed"
@@ -540,11 +554,11 @@ grep -q 'install openvpn=${OPENVPN_BINARY_VERSION} easy-rsa; then$' debian9-x86_
     && pass "apt is asked for the OMR openvpn build" || fail "apt is not asked for openvpn=\${OPENVPN_BINARY_VERSION}"
 grep -qxF '			wget -O /tmp/${OPENVPN_DEB} ${VPSURL}debian/${OPENVPN_DEB}' debian9-x86_64.sh \
     && pass "the build is downloaded when apt does not have it" || fail "no download fallback for the OMR openvpn build"
-# The package version carries "~trixie", the published file name ".trixie":
-# apt never matches a version spelt like the file name.
+# The package version carries "~trixie", and so does the published file name
+# (since 2.7.10): apt never matches a version spelt ".trixie".
 case "$openvpn_version" in *.trixie) fail "OPENVPN_BINARY_VERSION is spelt like the file name, apt will never find it" ;; *) pass "OPENVPN_BINARY_VERSION is the package version, not the file name" ;; esac
 deb_line="$(grep -F 'OPENVPN_DEB="openvpn_' debian9-x86_64.sh | sed 's/^[[:space:]]*//')"
-OPENVPN_BINARY_VERSION="$openvpn_version" ARCH=amd64 sh -c "$deb_line"'; case "$OPENVPN_DEB" in *"~"*) exit 1 ;; openvpn_*.trixie_amd64.deb) exit 0 ;; *) exit 1 ;; esac' \
+OPENVPN_BINARY_VERSION="$openvpn_version" ARCH=amd64 sh -c "$deb_line"'; [ "$OPENVPN_DEB" = "openvpn_${OPENVPN_BINARY_VERSION}_amd64.deb" ]' \
     && pass "the download names the published file" || fail "the download does not name the published file: $deb_line"
 grep -qxF '	if [ "$VERSION_ID" = "13" ] && [ "$ID" = "debian" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; }; then' debian9-x86_64.sh \
     && pass "the OMR openvpn build is installed on amd64 and arm64" || fail "the OMR openvpn build is not installed on both amd64 and arm64"
@@ -556,6 +570,9 @@ grep -qxF '		mptcpize enable openvpn@tun0 >/dev/null 2>&1 || true' debian9-x86_6
     && grep -qF 'install_file openvpn-tun0.override.conf /etc/systemd/system/openvpn@tun0.service.d/override.conf' debian9-x86_64.sh \
     && grep -q '^ExecStart=/usr/sbin/openvpn .* --mptcp$' openvpn-tun0.override.conf \
     && pass "openvpn@tun0 does MPTCP: --mptcp drop-in, mptcpize elsewhere" || fail "openvpn@tun0 is not MPTCP on every distribution"
+# An openvpn upgrade must reach the bonding servers too, not only tun0/tun1
+grep -qxF '				restart_or_warn openvpn@bonding$i' debian9-x86_64.sh \
+    && pass "updates restart openvpn@bonding1..8" || fail "updates leave openvpn@bonding1..8 on the old binary"
 
 echo "== OpenVPN configs =="
 # OpenVPN 2.7 always persists keys and logs "DEPRECATED OPTION: --persist-key".

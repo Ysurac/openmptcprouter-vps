@@ -107,14 +107,14 @@ MLVPN_VERSION="8aa1b16d843ea68734e2520e39a34cb7f3d61b2b"
 MLVPN_BINARY_VERSION="3.0.0+20211028.git.ddafba3"
 OBFS_VERSION="486bebd9208539058e57e23a12f23103016e09b4"
 OBFS_BINARY_VERSION="0.0.5-1"
-OMR_ADMIN_VERSION="5f6ff404fb636c8255c7b37f36e87568c77e99a9"
-OMR_ADMIN_BINARY_VERSION="0.19+20261208"
+OMR_ADMIN_VERSION="39d6c8d3ef086c3653d4edaf5a08d10da93e6e88"
+OMR_ADMIN_BINARY_VERSION="0.19+20261218"
 # Debian 13's python3-fastapi: pip installs the same release elsewhere
 FASTAPI_VERSION="0.115.11"
 DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
-MQVPN_VERSION="0.22.0+20261208-1"
-OPENVPN_BINARY_VERSION="2.7.8+mptcp.20261015.g5f3fa84~trixie"
+MQVPN_VERSION="0.24.0+20261218-1"
+OPENVPN_BINARY_VERSION="2.7.10+mptcp.20261214.g7699fed~trixie"
 IPERF_VERSION="3.22-0.1"
 V2RAY_VERSION="5.54.2"
 V2RAY_PLUGIN_VERSION="4.43.0"
@@ -139,7 +139,7 @@ VPSURL="https://www.openmptcprouter.com/"
 REPO="repo.openmptcprouter.com"
 CHINA=${CHINA:-no}
 
-OMR_VERSION="0.1103-rolling-test"
+OMR_VERSION="0.1104-rolling-test"
 
 DIR=$( pwd )
 #"
@@ -1001,14 +1001,14 @@ elif [ "$KERNEL" = "6.18" ] || [ "$KERNEL" = "7.3" ]; then
 	#set_grub_default_kernel "${KERNEL_VERSION}" "${PSABI}-xanmod"
 	# 20260730 was built for x86-64-v3 under every name: its x64v1 and x64v2
 	# packages did not boot on a CPU without AVX2 (Ysurac/openmptcprouter#4407)
-	KERNEL_VERSION="6.18.67"
-	KERNEL_REV="20261207"
+	KERNEL_VERSION="6.18.68"
+	KERNEL_REV="20261218"
 	# The GitHub release of this build, for when ${VPSURL}kernel/ lacks it
-	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261207-46-8030cfb/"
+	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261218-48-8030cfb/"
 	if [ "$KERNEL" = "7.3" ]; then
-		KERNEL_VERSION="7.3.8"
-		KERNEL_REV="20261207"
-		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261207-47-d718b78/"
+		KERNEL_VERSION="7.3.9"
+		KERNEL_REV="20261218"
+		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261218-49-d718b78/"
 	fi
 	#if [ "$CHINA" = "yes" ]; then
 	#	wget -O /tmp/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb https://sourceforge.net/projects/xanmod/files/releases/lts/${KERNEL_VERSION}-xanmod1/${KERNEL_VERSION}-${PSABI}-xanmod1/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb
@@ -1421,7 +1421,7 @@ if [ "$OMR_ADMIN" = "yes" ]; then
 			apt-get -y --allow-downgrades install python3-passlib python3-jwt python3-netaddr libuv1t64 python3-uvloop
 		fi
 	fi
-	apt-get -y --allow-downgrades install python3-uvicorn jq ipcalc python3-netifaces python3-aiofiles python3-psutil python3-requests pwgen conntrack
+	apt-get -y --allow-downgrades install python3-uvicorn jq ipcalc python3-netifaces python3-psutil python3-requests pwgen conntrack
 	echo '-- pip3 install needed python modules'
 	#pip3 install pyjwt passlib uvicorn fastapi netjsonconfig python-multipart netaddr
 	#pip3 -q install fastapi netjsonconfig python-multipart uvicorn -U
@@ -2283,8 +2283,7 @@ if [ "$OPENVPN" = "yes" ]; then
 		# OMR's MPTCP patched build, only built for trixie amd64 and arm64.
 		# The OMR repository is amd64 only: arm64 always takes the download
 		if ! apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-overwrite" --allow-downgrades -y install openvpn=${OPENVPN_BINARY_VERSION} easy-rsa; then
-			# The published file name has "." where the version has "~"
-			OPENVPN_DEB="openvpn_$(echo ${OPENVPN_BINARY_VERSION} | tr '~' '.')_${ARCH}.deb"
+			OPENVPN_DEB="openvpn_${OPENVPN_BINARY_VERSION}_${ARCH}.deb"
 			wget -O /tmp/${OPENVPN_DEB} ${VPSURL}debian/${OPENVPN_DEB}
 			dpkg --force-all -i -B /tmp/${OPENVPN_DEB}
 			apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-overwrite" -y --fix-broken install
@@ -3283,6 +3282,11 @@ else
 		echo 'Restarting OpenVPN'
 		restart_or_warn openvpn@tun0
 		restart_or_warn openvpn@tun1
+		if [ "$OPENVPN_BONDING" = "yes" ]; then
+			for i in 1 2 3 4 5 6 7 8; do
+				restart_or_warn openvpn@bonding$i
+			done
+		fi
 		echo 'done'
 	fi
 	if [ "$WIREGUARD" = "yes" ]; then

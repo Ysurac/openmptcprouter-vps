@@ -256,8 +256,12 @@ _lan_routable() {
 # entries in between.
 _lan_route_key=""
 _lan_route_list=""
+# A routed MQVPN user's LAN (/mqvpn_routed) goes to mqvpn0 itself: mqvpn
+# sends it to the session that last sent from it, so the routers of an HA
+# pair can share it, and a route via one of them made the other one's
+# entry replace it every 10 s. Another user's same LAN is left out.
 _lan_route() {
-	local config=/etc/openmptcprouter-vps-admin/omr-admin-config.json key network networkonly netmask vpnremoteip username
+	local config=/etc/openmptcprouter-vps-admin/omr-admin-config.json key network networkonly netmask vpnremoteip username routed routed_nets=" "
 	key="$(stat -c '%y %z %s %i' "$config" 2>/dev/null)"
 	if [ -z "$key" ] || [ "$key" != "$_lan_route_key" ]; then
 		_lan_route_list="$(jq -c '.users[0][]?' "$config" |
@@ -265,6 +269,7 @@ _lan_route() {
 			if [ -n "$c" ]; then
 				vpnremoteip=$(echo "$c" | jq -r '.vpnremoteip')
 				username=$(echo "$c" | jq -r '.username')
+				routed=$(echo "$c" | jq -r '.mqvpn_routed // false')
 				if [ -n "$vpnremoteip" ] && [ "$vpnremoteip" != "null" ]; then
 					echo "$c" | jq -c -r '.lanips[]? //empty' |
 					while IFS=$"\n" read -r d; do
@@ -273,7 +278,7 @@ _lan_route() {
 							networkonly=$(ipcalc -n $d | grep Network | awk '{print $2}' | cut -d/ -f1)
 							netmask=$(ipcalc -n $d | grep Netmask | awk '{print $2}')
 							_lan_routable "$network" || continue
-							printf '%s|%s|%s|%s|%s\n' "$network" "$networkonly" "$netmask" "$vpnremoteip" "$username"
+							printf '%s|%s|%s|%s|%s|%s\n' "$network" "$networkonly" "$netmask" "$vpnremoteip" "$username" "$routed"
 						fi
 					done
 				fi
@@ -281,7 +286,15 @@ _lan_route() {
 		done)"
 		_lan_route_key="$key"
 	fi
-	while IFS='|' read -r network networkonly netmask vpnremoteip username; do
+	while IFS='|' read -r network networkonly netmask vpnremoteip username routed; do
+		[ "$routed" = "true" ] && routed_nets="$routed_nets$network "
+	done <<< "$_lan_route_list"
+	while IFS='|' read -r network networkonly netmask vpnremoteip username routed; do
+		if [ "$routed" = "true" ]; then
+			[ -n "$network" ] && [ -z "$(ip r show $network dev mqvpn0)" ] && ip r replace $network dev mqvpn0 >/dev/null 2>&1
+			continue
+		fi
+		[ "${routed_nets#* $network }" != "$routed_nets" ] && continue
 		[ -n "$network" ] && [ -z "$(ip r show $network via $vpnremoteip)" ] && ip r replace $network via $vpnremoteip >/dev/null 2>&1
 		[ -n "$networkonly" ] && [ -n "$netmask" ] && ([ ! -f /etc/openvpn/ccd/${username} ] || ! grep -Fqx -- "iroute $networkonly $netmask" /etc/openvpn/ccd/${username}) && echo "iroute $networkonly $netmask" >> /etc/openvpn/ccd/${username}
 	done <<< "$_lan_route_list"

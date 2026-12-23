@@ -298,7 +298,7 @@ stop_units omr-admin.service omr-admin-ipv6.service omr-update.service omr.servi
 	'shadowsocks-libev-manager@*' 'shadowsocks-libev-server@*' shadowsocks-go.service \
 	v2ray.service xray.service 'mlvpn@*' mqvpn.service mqvpn-server.service 'dsvpn-server@*' \
 	'glorytun-tcp@*' 'glorytun-udp@*' openvpn@tun0.service openvpn@tun1.service 'openvpn@bonding*' \
-	wg-quick@wg0.service wg-quick@client-wg0.service iperf3.service softether-vpnserver.service
+	wg-quick@wg0.service wg-quick@client-wg0.service awg-quick@wg-awg0.service iperf3.service softether-vpnserver.service
 if [ -n "$(installed_pkgs bpftune)" ]; then
 	stop_units bpftune.service
 fi
@@ -310,7 +310,7 @@ if [ "$BACKUP" = "yes" ]; then
 	BACKUP_FILE="/root/omr-uninstall-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
 	backup_paths=""
 	for p in etc/openmptcprouter-vps-admin etc/shadowsocks-libev etc/shadowsocks-go etc/v2ray etc/xray \
-		etc/glorytun-tcp etc/glorytun-udp etc/dsvpn etc/mlvpn etc/mqvpn etc/openvpn etc/wireguard etc/iperf3 \
+		etc/glorytun-tcp etc/glorytun-udp etc/dsvpn etc/mlvpn etc/mqvpn etc/openvpn etc/wireguard etc/amnezia etc/iperf3 \
 		etc/nftables.conf etc/nftables etc/fail2ban/jail.d/openmptcprouter.conf etc/ssh/sshd_config \
 		etc/sysctl.d/90-shadowsocks.conf etc/sysctl.d/90-omr-forwarding.conf var/lib/softether \
 		root/openmptcprouter_config.txt root/wireguard-client.conf; do
@@ -444,6 +444,19 @@ rmdir_unowned /etc/openvpn/server /etc/openvpn/client /etc/openvpn
 rm -f /etc/wireguard/wg0.conf /etc/wireguard/client-wg0.conf /etc/wireguard/vpn-server-private.key \
 	/etc/wireguard/vpn-server-public.key /etc/wireguard/vpn-client-private.key /etc/wireguard/vpn-client-public.key
 rmdir_unowned /etc/wireguard
+
+# AmneziaWG is built from source: its module by DKMS, its tools by make install.
+# Not touched when they come from a package (amneziawg-dkms, amneziawg-tools).
+if [ -d /usr/src/amneziawg-1.0.0 ] && ! dpkg -S /usr/src/amneziawg-1.0.0 >/dev/null 2>&1; then
+	dkms remove -m amneziawg -v 1.0.0 --all >/dev/null 2>&1 || warn "could not remove the AmneziaWG kernel module from DKMS"
+	rm -rf /usr/src/amneziawg-1.0.0
+fi
+rm_unowned /usr/bin/awg /usr/bin/awg-quick /usr/share/man/man8/awg.8 /usr/share/man/man8/awg-quick.8 \
+	/usr/share/bash-completion/completions/awg /usr/share/bash-completion/completions/awg-quick \
+	/usr/lib/systemd/system/awg-quick.target /usr/lib/systemd/system/awg-quick@.service
+rm -f /etc/amnezia/amneziawg/wg-awg0.conf /etc/amnezia/amneziawg/vpn-server-private.key \
+	/etc/amnezia/amneziawg/vpn-server-public.key /etc/amnezia/amneziawg/.omr-version
+rmdir_unowned /etc/amnezia/amneziawg /etc/amnezia
 rm -f /root/openmptcprouter_config.txt /root/wireguard-client.conf
 
 if [ -f /etc/fail2ban/jail.d/openmptcprouter.conf ]; then

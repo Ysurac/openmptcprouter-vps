@@ -107,13 +107,13 @@ MLVPN_VERSION="8aa1b16d843ea68734e2520e39a34cb7f3d61b2b"
 MLVPN_BINARY_VERSION="3.0.0+20211028.git.ddafba3"
 OBFS_VERSION="486bebd9208539058e57e23a12f23103016e09b4"
 OBFS_BINARY_VERSION="0.0.5-1"
-OMR_ADMIN_VERSION="39d6c8d3ef086c3653d4edaf5a08d10da93e6e88"
-OMR_ADMIN_BINARY_VERSION="0.19+20261218"
+OMR_ADMIN_VERSION="b9ba46b429fe8569eff951f9f7ed0a5175c62a53"
+OMR_ADMIN_BINARY_VERSION="0.19+20261223"
 # Debian 13's python3-fastapi: pip installs the same release elsewhere
 FASTAPI_VERSION="0.115.11"
 DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
-MQVPN_VERSION="0.24.0+20261218-1"
+MQVPN_VERSION="0.24.0+20261222-1"
 OPENVPN_BINARY_VERSION="2.7.10+mptcp.20261214.g7699fed~trixie"
 IPERF_VERSION="3.22-0.1"
 V2RAY_VERSION="5.54.2"
@@ -139,7 +139,7 @@ VPSURL="https://www.openmptcprouter.com/"
 REPO="repo.openmptcprouter.com"
 CHINA=${CHINA:-no}
 
-OMR_VERSION="0.1104-rolling-test"
+OMR_VERSION="0.1105-rolling-test"
 
 DIR=$( pwd )
 #"
@@ -1001,14 +1001,14 @@ elif [ "$KERNEL" = "6.18" ] || [ "$KERNEL" = "7.3" ]; then
 	#set_grub_default_kernel "${KERNEL_VERSION}" "${PSABI}-xanmod"
 	# 20260730 was built for x86-64-v3 under every name: its x64v1 and x64v2
 	# packages did not boot on a CPU without AVX2 (Ysurac/openmptcprouter#4407)
-	KERNEL_VERSION="6.18.68"
-	KERNEL_REV="20261218"
+	KERNEL_VERSION="6.18.70"
+	KERNEL_REV="20261223"
 	# The GitHub release of this build, for when ${VPSURL}kernel/ lacks it
-	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261218-48-8030cfb/"
+	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261223-50-8030cfb/"
 	if [ "$KERNEL" = "7.3" ]; then
-		KERNEL_VERSION="7.3.9"
-		KERNEL_REV="20261218"
-		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261218-49-d718b78/"
+		KERNEL_VERSION="7.3.10"
+		KERNEL_REV="20261223"
+		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261223-51-d718b78/"
 	fi
 	#if [ "$CHINA" = "yes" ]; then
 	#	wget -O /tmp/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb https://sourceforge.net/projects/xanmod/files/releases/lts/${KERNEL_VERSION}-xanmod1/${KERNEL_VERSION}-${PSABI}-xanmod1/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb
@@ -1594,6 +1594,8 @@ if [ "$SHADOWSOCKS" = "yes" ]; then
 		echo "Keep a single Shadowsocks manager port entry"
 	fi
 	[ ! -f /etc/shadowsocks-libev/local.acl ] && touch /etc/shadowsocks-libev/local.acl
+	# Users kept off the VPS's loopback services, as omr-admin writes it (/wan)
+	grep -q '^\[outbound_block_list\]' /etc/shadowsocks-libev/local.acl || printf '[outbound_block_list]\n0.0.0.0/8\n127.0.0.0/8\n::/128\n::1/128\n::ffff:0:0/96\n' >> /etc/shadowsocks-libev/local.acl
 	#sed -i 's:aes-256-cfb:chacha20:g' /etc/shadowsocks-libev/config.json
 	#sed -i 's:json:json --no-delay:g' /lib/systemd/system/shadowsocks-libev-server@.service
 	install_file shadowsocks-libev-manager@.service.in /lib/systemd/system/shadowsocks-libev-manager@.service
@@ -1779,14 +1781,16 @@ if [ "$V2RAY" = "yes" ]; then
 	# holds what omr-admin added since (users of /add_user, port redirects,
 	# reverse tunnels), which a copy on every run threw away. It only gets the
 	# template inbounds and outbounds it lacks, and the rules that keep proxy
-	# users off the VPS's loopback services when it has none.
+	# users off the VPS's loopback services when it has none. IPOnDemand
+	# makes these see the address of a name: one resolving to 127.0.0.1
+	# passed (with IPIfNonMatch, still for a user with a GRE public IP).
 	V2RAY_TEMPLATE="$(mktemp)"
 	install_file v2ray-server.json "$V2RAY_TEMPLATE"
 	sed -i "s:V2RAY_UUID:$V2RAY_UUID:g" "$V2RAY_TEMPLATE"
 	if [ ! -f /etc/v2ray/v2ray-server.json ]; then
 		cp "$V2RAY_TEMPLATE" /etc/v2ray/v2ray-server.json
 	else
-		jq_rewrite /etc/v2ray/v2ray-server.json -M --slurpfile tmpl "$V2RAY_TEMPLATE" '[.inbounds[].tag] as $have | .inbounds += [$tmpl[0].inbounds[] | select(.tag as $t | $have | any(.[]; . == $t) | not)] | [.outbounds[]?.tag] as $haveout | .outbounds += [$tmpl[0].outbounds[] | select(.tag as $t | $haveout | any(.[]; . == $t) | not)] | if any(.routing.rules[]?; .outboundTag == "blocked") then . else .routing.rules += [$tmpl[0].routing.rules[] | select(.outboundTag == "blocked")] end'
+		jq_rewrite /etc/v2ray/v2ray-server.json -M --slurpfile tmpl "$V2RAY_TEMPLATE" '[.inbounds[].tag] as $have | .inbounds += [$tmpl[0].inbounds[] | select(.tag as $t | $have | any(.[]; . == $t) | not)] | [.outbounds[]?.tag] as $haveout | .outbounds += [$tmpl[0].outbounds[] | select(.tag as $t | $haveout | any(.[]; . == $t) | not)] | if any(.routing.rules[]?; .outboundTag == "blocked") then . else .routing.rules += [$tmpl[0].routing.rules[] | select(.outboundTag == "blocked")] end | .routing.domainStrategy = $tmpl[0].routing.domainStrategy'
 	fi
 	rm -f "$V2RAY_TEMPLATE"
 	if [ "$KERNEL" != "5.4" ] && [ -z "$(grep mptcp /etc/v2ray/v2ray-server.json | grep true)" ]; then

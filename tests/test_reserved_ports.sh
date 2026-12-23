@@ -209,6 +209,42 @@ test_path_unit_watches_every_input() {
     assert_eq "and nothing else" "8" "$n"
 }
 
+# A full /tmp lost the ports found: the script saw none, cleared the list and
+# removed the persisted file. mktemp is faked to make one work file /dev/full.
+test_write_error_stops() {
+    local src file rc out
+    for src in v2ray vxlan extra; do
+        for file in found found2 ports; do
+            setup
+            case "$src" in
+                v2ray) echo '{"inbounds":[{"port":10085,"tag":"api"}]}' > "$T/etc/v2ray/v2ray-server.json" ;;
+                vxlan) mkdir -p "$T/etc/openmptcprouter-vps-admin/omr-vxlan"
+                       echo 'PORT=14789' > "$T/etc/openmptcprouter-vps-admin/omr-vxlan/user0" ;;
+                extra) echo 20000 > "$T/etc/openmptcprouter-vps-admin/reserved-ports" ;;
+            esac
+            printf '#!/bin/sh\nmkdir "%s/work" && ln -s /dev/full "%s/work/%s" && echo "%s/work"\n' \
+                "$T" "$T" "$file" "$T" > "$T/bin/mktemp"
+            chmod +x "$T/bin/mktemp"
+            # Limits: a script that goes on reads /dev/full without end
+            out=$(ulimit -t 2 -v 500000; run -s 2>/dev/null); rc=$?
+            assert_eq "$src port, $file not written: exit 1, no list" "1:" "$rc:$out"
+            teardown
+        done
+    done
+}
+
+# An empty value or a broken config is not a write error.
+test_skipped_values_are_not_write_errors() {
+    setup
+    echo '{ broken' > "$T/etc/xray/xray-server.json"
+    printf '20000,\n' > "$T/etc/openmptcprouter-vps-admin/reserved-ports"
+    local out rc
+    out=$(run -s 2>/dev/null); rc=$?
+    assert_eq "broken config and trailing comma: exit 0" "0" "$rc"
+    assert_reserved "and the valid port is listed" "$(printf '%s\n' "$out" | sed -n 's/^reserved (new) *: //p')" 20000
+    teardown
+}
+
 # The path unit starts the service on every write of a watched file, and a
 # router sync makes several in a burst: under systemd's default start limit
 # that fails the service and takes the path unit down with it.
@@ -226,6 +262,8 @@ for t in \
     test_nothing_installed_is_fine \
     test_refuses_to_reserve_most_of_the_range \
     test_quiet_is_quiet \
+    test_write_error_stops \
+    test_skipped_values_are_not_write_errors \
     test_path_unit_watches_every_input \
     test_service_has_no_start_limit \
 ; do

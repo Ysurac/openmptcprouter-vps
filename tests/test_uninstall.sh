@@ -5,6 +5,7 @@
 #   3. every script, unit, network, sysctl and drop-in file the installer puts
 #      in place is named in it: a file added to the installer and forgotten
 #      here would survive an uninstall
+#      Same for the units it enables, and for what the AmneziaWG build installs
 #   4. kernel_entry_regex selects a distribution kernel whose version holds
 #      regex characters (6.12.94+deb13-amd64), and not a longer version
 #      sharing its prefix
@@ -64,10 +65,10 @@ else
 fi
 
 # ── 3. every installed file is removed ──────────────────────────────────────
-# The last word of each fetch_file/copy_file/cp line is where the installer
+# The last word of each install_file/fetch_file/copy_file/cp line is where the installer
 # puts a file; keep those under the paths OpenMPTCProuter owns outright.
 grep -vE '^[[:space:]]*#' "$INSTALLER" |
-    grep -E '^[[:space:]]*(fetch_file|copy_file|cp)[[:space:]]' |
+    grep -E '^[[:space:]]*(install_file|fetch_file|copy_file|cp)[[:space:]]' |
     awk '{ print $NF }' |
     grep -E '^/(usr/local/bin|lib/systemd/(system|network)|etc/sysctl\.d|etc/systemd/system|etc/nftables|etc/fail2ban/jail\.d|usr/bin/omr)' |
     sort -u > "$TMPDIR/installed"
@@ -84,6 +85,37 @@ while read -r f; do
         fail "does not remove $f"
     fi
 done < "$TMPDIR/installed"
+
+# Every unit the installer enables is stopped, but those of generic packages
+sed -n '/^stop_units omr-admin/,/[^\\]$/p' "$UNINSTALLER" | tr -s " \t\\\\'" '\n' > "$TMPDIR/stopped"
+grep -vE '^[[:space:]]*#' "$INSTALLER" | grep -oE 'systemctl (-q )?enable [^>|&;]*' |
+    sed -E 's/^systemctl (-q )?enable //' | tr -s ' ' '\n' |
+    grep -vE '^(-.*|)$' | sed -E '/\.(service|timer|path)$/!s/$/.service/' |
+    grep -vxE '(chrony|fail2ban|haveged|nftables|syslog-ng|systemd-networkd|bpftune)\.service' |
+    sort -u > "$TMPDIR/enabled"
+[ -s "$TMPDIR/enabled" ] || fail "no enabled unit found in the installer"
+while read -r unit; do
+    found=no
+    while read -r pattern; do
+        # shellcheck disable=SC2254 # a glob, as stop_units takes it
+        case "$unit" in $pattern) found=yes ;; esac
+    done < "$TMPDIR/stopped"
+    if [ "$found" = yes ]; then pass "stops $unit"; else fail "does not stop $unit"; fi
+done < "$TMPDIR/enabled"
+
+# Installed by make and dkms, or written in place: not seen above
+for f in /usr/src/amneziawg-1.0.0 /usr/bin/awg /usr/bin/awg-quick \
+    /usr/share/man/man8/awg.8 /usr/share/man/man8/awg-quick.8 \
+    /usr/share/bash-completion/completions/awg /usr/share/bash-completion/completions/awg-quick \
+    /usr/lib/systemd/system/awg-quick.target /usr/lib/systemd/system/awg-quick@.service \
+    /etc/amnezia/amneziawg/wg-awg0.conf /etc/amnezia/amneziawg/vpn-server-private.key \
+    /etc/amnezia/amneziawg/vpn-server-public.key /etc/amnezia/amneziawg/.omr-version; do
+    if grep -E '^(rm|rm_unowned|[[:space:]]+rm -rf|[[:space:]]+/)' "$UNINSTALLER" | tr -s ' \t\\' '\n' | grep -qxF "$f"; then
+        pass "removes $f"
+    else
+        fail "does not remove $f"
+    fi
+done
 
 # ── 4. kernel_entry_regex ───────────────────────────────────────────────────
 extract_fn grub_menu_entry_path "$UNINSTALLER" > "$TMPDIR/fn.sh"

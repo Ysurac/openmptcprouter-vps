@@ -102,7 +102,7 @@ cat > "$TMPDIR/etc/openmptcprouter-vps-admin/omr-admin-config.json" <<'JSON'
   "openmptcprouter": {"username": "openmptcprouter", "vpnremoteip": "10.255.255.2",
     "lanips": ["192.168.1.1/24", "0.0.0.0/0", "10.255.252.0/24", "10.0.0.0/8", "8.8.8.0/24"]},
   "user2": {"username": "user2", "vpnremoteip": "10.255.255.6",
-    "lanips": ["192.168.1.1/24", "172.16.5.1/24", "100.64.1.1/24"]},
+    "lanips": ["192.168.1.1/24", "172.16.5.1/24", "100.64.1.1/24", "10.114.2.1/24", "172.31.1.0/24", "10.118.0.0/16"]},
   "ha1": {"username": "ha1", "vpnremoteip": "10.255.220.2", "mqvpn_routed": true,
     "lanips": ["192.168.50.1/24"]},
   "ha2": {"username": "ha2", "vpnremoteip": "10.255.220.3", "mqvpn_routed": true,
@@ -111,6 +111,7 @@ cat > "$TMPDIR/etc/openmptcprouter-vps-admin/omr-admin-config.json" <<'JSON'
     "lanips": ["192.168.50.1/24"]}
 }]}
 JSON
+echo 'nameserver 10.118.0.3' > "$TMPDIR/etc/resolv.conf"
 printf 'iroute 192.168.100.0 255.255.255.0\n' > "$TMPDIR/etc/openvpn/ccd/openmptcprouter"
 printf 'iroute 172.16.5.0 255.255.255.0\n' > "$TMPDIR/etc/openvpn/ccd/user2"
 # The function sends ip's output to /dev/null: the mock logs to a file.
@@ -127,16 +128,23 @@ printf 'iroute 172.16.5.0 255.255.255.0\n' > "$TMPDIR/etc/openvpn/ccd/user2"
             172.16.5.1/24) net=172.16.5.0/24 mask=255.255.255.0 ;;
             100.64.1.1/24) net=100.64.1.0/24 mask=255.255.255.0 ;;
             192.168.50.1/24) net=192.168.50.0/24 mask=255.255.255.0 ;;
+            10.114.2.1/24) net=10.114.2.0/24 mask=255.255.255.0 ;;
+            172.31.1.0/24) net=172.31.1.0/24 mask=255.255.255.0 ;;
+            10.118.0.0/16) net=10.118.0.0/16 mask=255.255.0.0 ;;
         esac
         printf 'Netmask:   %s = x\nNetwork:   %s\n' "$mask" "$net"
     }
     ip() {
         case "$*" in
             'r show '*) ;;
+            '-4 -o addr show')
+                echo '2: eth1    inet 10.114.0.2/20 brd 10.114.15.255 scope global eth1'
+                echo '3: tun0    inet 192.168.1.9/24 scope global tun0' ;;
+            '-4 route show default') echo 'default via 172.31.1.1 dev eth0 onlink' ;;
             *) { printf 'ip'; printf ' <%s>' "$@"; printf '\n'; } >> "$TMPDIR/ip.log" ;;
         esac
     }
-    eval "$(sed -n '/^_lan_routable()/,/^}/p;/^_lan_route()/,/^}/p' omr-service | sed "s#/etc/#$TMPDIR/etc/#g")"
+    eval "$(sed -n '/^_lan_routable()/,/^}/p;/^_vps_nets()/,/^}/p;/^_lan_route()/,/^}/p' omr-service | sed "s#/etc/#$TMPDIR/etc/#g")"
     _lan_route
 )
 lan_calls="$(cat "$TMPDIR/ip.log")"
@@ -155,9 +163,10 @@ if grep -Fq '<192.168.50.0/24> <via>' <<< "$lan_calls"; then
 else
     pass "a routed MQVPN LAN is never routed via one router"
 fi
-for bad in 0.0.0.0/0 10.255.252.0/24 10.0.0.0/8 8.8.8.0/24; do
+# The last three: the VPS's private network, its gateway and its DNS server
+for bad in 0.0.0.0/0 10.255.252.0/24 10.0.0.0/8 8.8.8.0/24 10.114.2.0/24 172.31.1.0/24 10.118.0.0/16; do
     if grep -Fq "<$bad>" <<< "$lan_calls" \
-        || grep -Fq "iroute ${bad%/*} " "$TMPDIR/etc/openvpn/ccd/openmptcprouter"; then
+        || grep -Fq "iroute ${bad%/*} " "$TMPDIR"/etc/openvpn/ccd/*; then
         fail "$bad is neither routed nor written to ccd"
     else
         pass "$bad is neither routed nor written to ccd"
@@ -367,7 +376,7 @@ echo "== LAN routes =="
 # omr-admin-config.json is parsed again only when stat reports a change; the
 # routes are checked on every call. No Netmask line from ipcalc keeps the
 # test from touching /etc/openvpn/ccd.
-lan_function="$(sed -n '/^_lan_routable()/,/^}/p;/^_lan_route()/,/^}/p' omr-service)"
+lan_function="$(sed -n '/^_lan_routable()/,/^}/p;/^_vps_nets()/,/^}/p;/^_lan_route()/,/^}/p' omr-service)"
 lan_calls="$(bash -c '
     stat_key=1
     stat() { echo "$stat_key"; }

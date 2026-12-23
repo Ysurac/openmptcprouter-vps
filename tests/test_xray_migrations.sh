@@ -234,6 +234,13 @@ assert_eq "loopback blocking rules added" "$(jq '[.routing.rules[] | select(.out
 assert_eq "merge is idempotent" "$(echo "$MERGED" | jq -cS .)" \
     "$(echo "$MERGED" | jq -M --slurpfile tmpl "$TEMPLATE" "$MERGE_PROG" | jq -cS .)"
 
+# v2ray's own merge: the same, and the setting its loopback rules need
+V2_PROG="$(grep -F 'jq_rewrite /etc/v2ray/v2ray-server.json -M --slurpfile tmpl' "$INSTALLER" | head -n 1 | sed "s/^[^']*'//; s/'[[:space:]]*\$//")"
+V2_MERGED="$(jq -M --slurpfile tmpl "$SCRIPT_DIR/../v2ray-server.json" "$V2_PROG" "$KEPT")"
+assert_eq "v2ray: domainStrategy set on an existing config" "IPOnDemand" "$(echo "$V2_MERGED" | jq -r .routing.domainStrategy)"
+assert_eq "v2ray: other user's uuid kept" "u2-uuid" \
+    "$(echo "$V2_MERGED" | jq -r '.inbounds[] | select(.tag=="omrin-tunnel") | .settings.clients[] | select(.email=="u2") | .id')"
+
 # ── 7. trojan users without a password ───────────────────────────────────────
 
 echo "== trojan password repair =="

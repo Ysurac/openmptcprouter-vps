@@ -8,7 +8,10 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 LimitNOFILE=99999
 LimitNPROC=99999
-ExecStart=/usr/bin/ss-manager -c /etc/shadowsocks-libev/%i.json --manager-address 127.0.0.1:8839
+# Not 127.0.0.1:8839/udp: any user reached it through its own ss-server
+RuntimeDirectory=shadowsocks-libev
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/ss-manager -c /etc/shadowsocks-libev/%i.json --manager-address /run/shadowsocks-libev/manager.sock
 Restart=always
 
 [Install]

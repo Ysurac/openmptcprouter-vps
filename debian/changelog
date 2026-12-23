@@ -1,3 +1,19 @@
+omr-server (0.1105) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.70 build 20261223
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.10 build 20261223
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261223 (b9ba46b): /bgp/prefix (a public IPv4 prefix routed to a router through MQVPN without NAT, an IPv6 one through its 6in4 tunnel), LANs overlapping the VPS's own networks refused, ss-manager reached on its unix socket, random V2Ray/Xray IDs for new users, a broken omr-bgp.json keeps what is live, daily backups of omr-admin-config.json
+    * debian9-x86_64.sh: update MQVPN to 0.24.0+20261222-1 (MQVPN_VERSION, from 0.24.0+20261218-1), amd64 and arm64: routed mode, a router's LAN prefixes routed to its tunnel (user_routes, set_user_routes at runtime), prefixes overlapping the tunnel pool or shorter than /8 (/16 in IPv6) refused
+    * debian/control: depend on omr-vps-admin 0.19+20261223 or later and on mqvpn 0.24.0+20261222-1
+    * nftables/omr.nft: new chain bgp_forward, empty by default, jumped to from the forward chain: omr_bgp (omr-admin 0.19+20261223 or later, /bgp/prefix) fills it to let inbound traffic reach a public IPv4 prefix routed to a router's MQVPN tunnel without NAT, which the trailing reject refused
+    * security: proxy users no longer reach the VPS's loopback services: shadowsocks-go.server.json rejects it (its users API gave every user's key), v2ray-server.json resolves names before its loopback rules (domainStrategy IPOnDemand, set on an existing config too: a name resolving to 127.0.0.1 passed), shadowsocks-libev's local.acl gets an outbound_block_list
+    * security: shadowsocks-libev-manager@.service: ss-manager listens on /run/shadowsocks-libev/manager.sock instead of 127.0.0.1:8839/udp, which the ACL does not cover. Needs omr-admin 0.19+20261223 or later: an older one can't add, remove or read the traffic of Shadowsocks-libev users
+    * security: omr-service no longer routes to a router a LAN overlapping the VPS's own networks (its interfaces' but the tunnels', its default gateway, its DNS servers)
+    * omr-reserved-ports: stop with an error when its work files can't be written (/tmp full): it found no port, cleared net.ipv4.ip_local_reserved_ports and removed 99-omr-reserved-ports.conf
+    * omr-uninstall.sh: remove AmneziaWG (service, keys and configuration, saved in the backup first, DKMS module, tools)
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Wed, 23 Dec 2026 00:00:00 +0100
+
 omr-server (0.1104) unstable; urgency=medium
 
     * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.68 build 20261218

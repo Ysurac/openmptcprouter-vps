@@ -28,7 +28,7 @@ Depends:
  shadowsocks-go (= 1.14.0),
  ${misc:Depends}
 Recommends:
- iperf3
+ iperf3-client | iperf3
 Suggests:
  v2ray-plugin (= 4.43.0)
 Provides: omr-server

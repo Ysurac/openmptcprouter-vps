@@ -424,7 +424,7 @@ done
 rm_unowned /lib/systemd/network/mlvpn.network /lib/systemd/network/glorytun.network \
 	/lib/systemd/network/glorytun-udp.network /lib/systemd/network/glorytun-tcp.network \
 	/lib/systemd/network/openvpn.network
-rm -f /etc/systemd/system/iperf3.service.d/override.conf /etc/systemd/system/openvpn@tun0.service.d/override.conf \
+rm -f /etc/systemd/system/iperf3.service /etc/systemd/system/iperf3.service.d/override.conf /etc/systemd/system/openvpn@tun0.service.d/override.conf \
 	/etc/systemd/system/systemd-networkd-wait-online.service.d/20-omr-wait-online-any.conf \
 	/etc/systemd/system/shadowsocks-go.service.d/omr-traffic-log.conf \
 	/etc/syslog-ng/conf.d/omr-traffic.conf /etc/syslog-ng/conf.d/omr-traffic-destinations.conf \

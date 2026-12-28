@@ -120,7 +120,11 @@ DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
 MQVPN_VERSION="0.24.0+20261222-1"
 OPENVPN_BINARY_VERSION="2.7.10+mptcp.20261214.g7699fed~trixie"
+# The Debian packaging of the source build (SOURCES=yes): Debian's own since
+# 3.22-2 needs debhelper 14, which Debian 13 has only in trixie-backports
 IPERF_VERSION="3.22-0.1"
+# Debian forky's iperf3-client and libiperf0, installed on Debian 13
+IPERF_BINARY_VERSION="3.22.2-1"
 V2RAY_VERSION="5.54.2"
 V2RAY_PLUGIN_VERSION="4.43.0"
 XRAY_VERSION="26.11.9"
@@ -575,10 +579,12 @@ else
 		# carries stale copies of plain Debian packages (linux-libc-dev, wsproto,
 		# flask...): a "Package: *" pin above 500 kept those over trixie and
 		# trixie-security. openvpn is listed: it is OMR's MPTCP patched build.
-		# iperf3 is listed: trixie has 3.18, OMR ships a newer one.
+		# iperf3-client and libiperf0 are listed: trixie has 3.18, OMR ships a
+		# newer one. Not iperf3: since 3.22-8 it is a transitional package,
+		# whose postinst disables iperf3.service and deletes the iperf3 user.
 		cat <<-EOF | tee /etc/apt/preferences.d/openmptcprouter.pref
 			Explanation: Prefer the packages OpenMPTCProuter builds over the Debian native ones
-			Package: omr-* mptcp-bpf-* mqvpn libmqvpn* openvpn iperf3 libiperf0 xray v2ray v2ray-plugin shadowsocks-go linux-image-*-mptcp linux-headers-*-mptcp linux-image-*-xanmod* linux-headers-*-xanmod*
+			Package: omr-* mptcp-bpf-* mqvpn libmqvpn* openvpn iperf3-client libiperf0 xray v2ray v2ray-plugin shadowsocks-go linux-image-*-mptcp linux-headers-*-mptcp linux-image-*-xanmod* linux-headers-*-xanmod*
 			Pin: release o=${REPO}
 			Pin-Priority: 999
 
@@ -1122,21 +1128,32 @@ if [ "$IPERF" = "yes" ] && [ "$CHINA" != "yes" ]; then
 		rm -f iperf* libiperf*
 	elif [ "$ID" = "debian" ] && [ "$VERSION_ID" = "13" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; }; then
 		# Debian forky's build, it installs as is on trixie (glibc >= 2.38,
-		# libssl3t64). Both packages are asked for: iperf3 alone would pull
-		# trixie's libiperf0 3.18. Downloaded when the repository lacks it
-		# (always on arm64, the OMR repository is amd64 only), and trixie's
-		# 3.18 when that fails too.
-		if ! apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" --allow-downgrades -y install iperf3=${IPERF_VERSION} libiperf0=${IPERF_VERSION}; then
-			for pkg in libiperf0 iperf3; do
-				fetch_file ${VPSURL}debian/${pkg}_${IPERF_VERSION}_${ARCH}.deb /tmp/${pkg}_${IPERF_VERSION}_${ARCH}.deb || true
+		# libssl3t64). Both packages are asked for: iperf3-client alone would
+		# keep trixie's libiperf0 3.18. Since 3.22-8 the binary is in
+		# iperf3-client and iperf3 is a transitional package, whose postinst
+		# disables iperf3.service and deletes the iperf3 user: it is removed
+		# instead ("iperf3-"), and the user and the unit are set up below.
+		# Downloaded when the repository lacks them (always on arm64, the OMR
+		# repository is amd64 only), and trixie's 3.18 when that fails too,
+		# unless iperf3-client is installed already: trixie's iperf3 would
+		# replace it.
+		if ! apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" --allow-downgrades -y install iperf3-client=${IPERF_BINARY_VERSION} libiperf0=${IPERF_BINARY_VERSION} iperf3-; then
+			for pkg in libiperf0 iperf3-client; do
+				fetch_file ${VPSURL}debian/${pkg}_${IPERF_BINARY_VERSION}_${ARCH}.deb /tmp/${pkg}_${IPERF_BINARY_VERSION}_${ARCH}.deb || true
 			done
-			if ! apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" --allow-downgrades -y install /tmp/libiperf0_${IPERF_VERSION}_${ARCH}.deb /tmp/iperf3_${IPERF_VERSION}_${ARCH}.deb; then
-				apt-get -y install iperf3 libiperf0
+			if ! apt-get -o Dpkg::Options::="--force-confold" -o Dpkg::Options::="--force-confdef" --allow-downgrades -y install /tmp/libiperf0_${IPERF_BINARY_VERSION}_${ARCH}.deb /tmp/iperf3-client_${IPERF_BINARY_VERSION}_${ARCH}.deb iperf3-; then
+				dpkg-query -W -f='${Status}' iperf3-client 2>/dev/null | grep -q 'ok installed' || apt-get -y install iperf3 libiperf0
 			fi
-			rm -f /tmp/libiperf0_${IPERF_VERSION}_${ARCH}.deb /tmp/iperf3_${IPERF_VERSION}_${ARCH}.deb
+			rm -f /tmp/libiperf0_${IPERF_BINARY_VERSION}_${ARCH}.deb /tmp/iperf3-client_${IPERF_BINARY_VERSION}_${ARCH}.deb
 		fi
 	else
 		apt-get -y install iperf3 libiperf0
+	fi
+	# iperf3-client has neither the iperf3 user nor iperf3.service, which
+	# the iperf3 package had: set them up where no package provides them
+	getent passwd iperf3 >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin iperf3
+	if [ ! -e /lib/systemd/system/iperf3.service ] && [ ! -e /usr/lib/systemd/system/iperf3.service ]; then
+		install_file iperf3.service.in /etc/systemd/system/iperf3.service
 	fi
 	if [ ! -f "/etc/iperf3/private.pem" ]; then
 		mkdir -p /etc/iperf3

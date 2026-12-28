@@ -1,10 +1,18 @@
+# For iperf3-client (Debian 3.22-8 and later), which has no unit: the unit of
+# the iperf3 package before it. The server's own arguments are in
+# iperf3.service.d/override.conf, as they were with that package.
 [Unit]
-Description=iperf3
-Requires=network.target
+Description=iperf3 server
+Documentation=man:iperf3(1)
+After=network.target auditd.service
 
 [Service]
-ExecStart=/usr/bin/iperf3 -s -p 65400 --authorized-users-path /etc/iperf3/users.csv --rsa-private-key-path /etc/iperf3/private.pem
-Restart=on-failure
+Type=simple
+Restart=always
+RestartSec=15
+User=iperf3
+ExecStart=/usr/bin/iperf3 --server --interval 0
+SuccessExitStatus=1
 
 [Install]
 WantedBy=multi-user.target

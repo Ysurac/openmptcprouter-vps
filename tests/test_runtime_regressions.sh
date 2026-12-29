@@ -636,7 +636,8 @@ echo "== iperf3 source build =="
 sed -n '/^iperf3_from_source() {$/,/^}$/p' "$SCRIPT_DIR/../debian9-x86_64.sh" > "$TMPDIR/iperf_src.sh"
 # iperf_src INSTALLED-STATUS BUILD-STATUS: the build and dpkg steps run, the status
 iperf_src() {
-    STATUS=$1 BUILD=$2 IPERF_BINARY_VERSION=3.22.2-1 IPERF_VERSION=3.22-0.1 ARCH=amd64 TMPDIR="$TMPDIR" sh -c '
+    # bash: dash, the sh of Debian, refuses function names with a hyphen (dpkg-query, apt-get)
+    STATUS=$1 BUILD=$2 IPERF_BINARY_VERSION=3.22.2-1 IPERF_VERSION=3.22-0.1 ARCH=amd64 TMPDIR="$TMPDIR" bash -c '
         dpkg-query() { echo "$STATUS"; }
         apt-get() { :; }; wget() { :; }; sed() { :; }; mk-build-deps() { :; }
         tar() { mkdir -p "$_iperf_src/debian"; }

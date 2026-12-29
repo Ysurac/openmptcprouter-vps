@@ -35,7 +35,7 @@
 # "flush ruleset", so nftables/omr-geoban-resync.conf starts omr-geoban.service
 # (omr-geoban apply) after every start and reload of nftables.service.
 #
-# The country of an address and its network come from one of two sources
+# The country of an address and its network come from one of three sources
 # (SOURCE), kept in /var/lib/omr-geoban so that "apply" never needs the
 # network; the ASN list is only fetched once a network is used:
 #   dbip     the default: DB-IP's "IP to Country Lite" and "IP to ASN Lite"
@@ -47,9 +47,15 @@
 #            source maxmind <account ID> <license key>"), and unzip. Its CSVs
 #            are converted to DB-IP's format when downloaded: everything else
 #            works the same.
+#   ip2location  IP2Location LITE DB1 (country) and ASN (https://www.ip2location.com).
+#            Sign up for a free account first at
+#            https://www.ip2location.com/register?id=lite, then get the
+#            databases from https://download.ip2location.com/lite/ or use the
+#            download token of that account ("omr-geoban source ip2location
+#            <token>"). It needs python3. Checked weekly.
 # omr-geoban-update.timer checks for a new edition once a day and re-applies
 # when there is one. Geolocation is never exact: expect a few addresses in the
-# wrong country, and the two sources to disagree on some.
+# wrong country, and the sources to disagree on some.
 #
 # Countries go in sets geo4/geo6, networks in net4/net6, and the networks
 # taken out ("-as16276") in except4/except6, checked first: "allow fr
@@ -78,9 +84,10 @@
 #     OPEN_PORTS  ports open to every country, tcp/<port> or udp/<first>-<last>.
 #                 Without an OPEN_PORTS line, tcp/65222: SSH stays reachable
 #                 from everywhere; OPEN_PORTS="" closes it too.
-#     SOURCE      dbip or maxmind (set it with "omr-geoban source")
+#     SOURCE      dbip, maxmind or ip2location (set it with "omr-geoban source")
 #     MAXMIND_ACCOUNT_ID, MAXMIND_LICENSE_KEY  for maxmind; the file is then
 #                 kept readable by root only
+#     IP2LOCATION_TOKEN  for ip2location
 #   Edit it by hand then run "omr-geoban apply", or use the commands below.
 #
 # USAGE
@@ -96,17 +103,19 @@
 #   omr-geoban groups                           the country groups
 #   omr-geoban apply                            (re)apply the configuration (omr-geoban.service)
 #   omr-geoban update [--force]                 fetch the newest lists, re-apply if new (the timer)
-#   omr-geoban source [dbip | maxmind [<account ID> <license key>]] [--force]
+#   omr-geoban source [dbip | maxmind [<account ID> <license key>] |
+#                       ip2location [<token>]] [--force]
 #                                               show or switch the data source
 
 set -u
-# The configuration may hold a MaxMind license key.
+# The configuration may hold a MaxMind license key or an IP2Location download token.
 umask 077
 
 # Tests only: prefix for every file read or written, and the download URLs.
 ROOT="${OMR_GEOBAN_ROOT:-}"
 URL_BASE="${OMR_GEOBAN_URL:-https://download.db-ip.com/free}"
 MM_URL="${OMR_GEOBAN_MAXMIND_URL:-https://download.maxmind.com/geoip/databases}"
+IP2L_URL="${OMR_GEOBAN_IP2LOCATION_URL:-https://www.ip2location.com/download}"
 
 CONF="${ROOT}/etc/openmptcprouter-vps-admin/omr-geoban.conf"
 VARS="${ROOT}/etc/nftables/omr-vars.nft"
@@ -229,8 +238,9 @@ write_default_conf() {
 	# Ports open to every country, tcp/<port> or udp/<first>-<last>: SSH by
 	# default, "" to filter it too.
 	OPEN_PORTS="tcp/65222"
-	# Where countries and networks come from: dbip (no account) or maxmind
-	# (GeoLite2: omr-geoban source maxmind <account ID> <license key>).
+	# Where countries and networks come from: dbip (no account), maxmind
+	# (GeoLite2: omr-geoban source maxmind <account ID> <license key>) or
+	# ip2location (IP2Location LITE: omr-geoban source ip2location <token>).
 	SOURCE="dbip"
 	EOF
 }
@@ -260,13 +270,13 @@ set_conf() {
 # edition stored (a month for DB-IP, a date for MaxMind).
 list_file() {
 	case "${2:-$SOURCE}" in
-	maxmind) echo "$STATE/maxmind-$1.csv.gz" ;;
+	maxmind | ip2location) echo "$STATE/${2:-$SOURCE}-$1.csv.gz" ;;
 	*) echo "$STATE/dbip-$1-lite.csv.gz" ;;
 	esac
 }
 version_file() {
 	case "${2:-$SOURCE}" in
-	maxmind) echo "$STATE/maxmind-$1-version" ;;
+	maxmind | ip2location) echo "$STATE/${2:-$SOURCE}-$1-version" ;;
 	*) echo "$STATE/dbip-$1-month" ;;
 	esac
 }
@@ -275,18 +285,20 @@ list_version() { awk '{ print $1; exit }' "$(version_file "$1")" 2> /dev/null ||
 credit() {
 	case "$1" in
 	maxmind) echo "GeoLite2 data created by MaxMind, https://www.maxmind.com" ;;
+	ip2location) echo "OpenMPTCProuter uses the IP2Location LITE database for IP geolocation" ;;
 	*) echo "IP Geolocation by DB-IP, https://db-ip.com" ;;
 	esac
 }
 
 # Make $1 the source the lists are read from and downloaded from.
 use_source() {
-	case "$1" in dbip | maxmind) ;; *) die "SOURCE must be dbip or maxmind, not \"$1\"" ;; esac
+	case "$1" in dbip | maxmind | ip2location) ;; *) die "SOURCE must be dbip, maxmind or ip2location, not \"$1\"" ;; esac
 	SOURCE="$1"
 	LIST_COUNTRY="$(list_file country)"
 	LIST_ASN="$(list_file asn)"
 	MM_ACCOUNT="$(get_conf MAXMIND_ACCOUNT_ID)"
 	MM_KEY="$(get_conf MAXMIND_LICENSE_KEY)"
+	IP2L_TOKEN="$(get_conf IP2LOCATION_TOKEN)"
 }
 
 # Whether the gzip file $1 is a whole list of kind $2: a truncated download or
@@ -308,6 +320,7 @@ valid_list() {
 download() {
 	case "$SOURCE" in
 	maxmind) download_maxmind "$@" ;;
+	ip2location) download_ip2location "$@" ;;
 	*) download_dbip "$@" ;;
 	esac
 }
@@ -450,6 +463,127 @@ download_maxmind() {
 	[ -n "$ok" ] || { rm -f "$tmp.gz"; return 1; }
 	mv "$tmp.gz" "$file" && echo "$version $sum" > "$(version_file "$kind")"
 	log "$kind list of $version stored ($(credit maxmind))"
+	return 0
+}
+
+# IP2Location LITE CSV zips: numeric range start and end, then country code and
+# name (DB1), or CIDR, ASN and organisation (ASN). Python converts the 128-bit
+# IPv6 numbers exactly; awk would round them.
+IP2L_CONVERT='import csv, gzip, io, ipaddress, re, sys, zipfile
+
+kind, out = sys.argv[1], sys.argv[2]
+version = ""
+quote = chr(34)
+try:
+    with gzip.open(out, "wb", compresslevel=3) as dest:
+        for family, path in ((4, sys.argv[3]), (6, sys.argv[4])):
+            base = "IP2LOCATION-LITE-DB1" if kind == "country" else "IP2LOCATION-LITE-ASN"
+            name = base + (".IPV6" if family == 6 else "") + ".CSV"
+            with zipfile.ZipFile(path) as z:
+                y, m, d = z.getinfo(name).date_time[:3]
+                version = max(version, "%04d-%02d-%02d" % (y, m, d))
+                count = 0
+                previous = -1
+                cls = ipaddress.IPv4Address if family == 4 else ipaddress.IPv6Address
+                with z.open(name) as raw:
+                    reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
+                    for row in reader:
+                        if not row:
+                            continue
+                        if len(row) < (4 if kind == "country" else 5):
+                            raise ValueError("short row")
+                        if not (row[0].isdigit() and row[1].isdigit()):
+                            raise ValueError("invalid address")
+                        start, end = int(row[0]), int(row[1])
+                        if start <= previous or end < start:
+                            raise ValueError("overlapping or unsorted ranges")
+                        previous = end
+                        a, b = cls(start), cls(end)
+                        if family == 6:
+                            left, right = a.exploded, b.exploded
+                        else:
+                            left, right = str(a), str(b)
+                        if kind == "country":
+                            cc = "ZZ" if row[2] == "-" else row[2]
+                            if not re.match(r"^[A-Z]{2}$", cc):
+                                raise ValueError("invalid country")
+                            line = left + "," + right + "," + cc
+                        else:
+                            asn = row[3]
+                            if asn in ("-", "", "0"):
+                                continue
+                            if not re.match(r"^[0-9]+$", asn) or int(asn) > 4294967295:
+                                raise ValueError("invalid ASN")
+                            org = " ".join(row[4].replace(quote, "").splitlines())
+                            line = left + "," + right + "," + str(int(asn)) + "," + quote + org + quote
+                        dest.write((line + "\n").encode("utf-8"))
+                        count += 1
+                if count == 0:
+                    raise ValueError("empty database")
+except Exception:
+    sys.exit(1)
+print(version)'
+
+# POST keeps the token out of the URL, and curl reads it from standard input.
+ip2l_fetch() {
+	printf 'data = "token=%s&file=%s"\n' "$IP2L_TOKEN" "$1" |
+		curl -fsSL -K - --retry 2 --connect-timeout 20 --max-time 600 -w '%{http_code}' -o "$2" "$IP2L_URL" 2> /dev/null
+}
+
+download_ip2location() {
+	kind="$1"; force="${2:-}"
+	file="$(list_file "$kind")"
+	if [ "$kind" = country ]; then
+		codes4="DB1LITECSV"; codes6="DB1LITECSVIPV6"
+	else
+		codes4="DBASNLITECSV"; codes6="DBASNLITECSVIPV6"
+	fi
+	if [ -z "$IP2L_TOKEN" ]; then
+		log "IP2Location needs a download token: omr-geoban source ip2location <token>"
+		return 1
+	fi
+	case "$IP2L_TOKEN" in
+	*[!A-Za-z0-9_-]*) log "IP2LOCATION_TOKEN is not a download token: it holds letters, digits, _ and - only"; return 1 ;;
+	esac
+	command -v python3 > /dev/null 2>&1 || { log "IP2Location's lists need python3"; return 1; }
+	today="$(date -u +%Y-%m-%d)"
+	if [ -z "$force" ] && [ -f "$file" ]; then
+		fetched="$(awk '{ print $2; exit }' "$(version_file "$kind")" 2> /dev/null)"
+		case "$fetched" in
+		'' | *[!0-9]*) ;;
+		*)
+			age=$(( $(date -u +%s) - fetched ))
+			[ "$age" -ge 0 ] && [ "$age" -lt 604800 ] && return 2
+			;;
+		esac
+	fi
+	mkdir -p "$STATE"
+	tmp="$STATE/download.tmp.$$"
+	rm -rf "$tmp" "$tmp.d" "$tmp.gz"
+	mkdir "$tmp.d" || return 1
+	for part in 4 6; do
+		if [ "$part" = 4 ]; then c="$codes4"; else c="$codes6"; fi
+		if ! code="$(ip2l_fetch "$c" "$tmp.d/$part.zip")"; then
+			case "$code" in
+			401 | 403) log "IP2Location refused the download token (HTTP $code): check IP2LOCATION_TOKEN" ;;
+			429) log "IP2Location's download limit is reached (HTTP 429), try again later" ;;
+			000 | "") log "cannot download $c from IP2Location" ;;
+			*) log "cannot download $c from IP2Location (HTTP $code)" ;;
+			esac
+			rm -rf "$tmp.d" "$tmp.gz"
+			return 1
+		fi
+	done
+	if ! version="$(python3 -c "$IP2L_CONVERT" "$kind" "$tmp.gz" "$tmp.d/4.zip" "$tmp.d/6.zip")" ||
+		! valid_list "$tmp.gz" "$kind"; then
+		log "the IP2Location download cannot be read as a $kind list, ignored"
+		rm -rf "$tmp.d" "$tmp.gz"
+		return 1
+	fi
+	rm -rf "$tmp.d"
+	[ -n "$version" ] || version="$today"
+	mv "$tmp.gz" "$file" && echo "$version $(date -u +%s)" > "$(version_file "$kind")"
+	log "$kind list of $version stored ($(credit ip2location))"
 	return 0
 }
 
@@ -1024,7 +1158,7 @@ cmd_source() {
 		echo "$SOURCE ($(credit "$SOURCE"))"
 		return 0
 	fi
-	usage="usage: omr-geoban source [dbip | maxmind [<account ID> <license key>]] [--force]"
+	usage="usage: omr-geoban source [dbip | maxmind [<account ID> <license key>] | ip2location [<token>]] [--force]"
 	new="$1"; shift
 	force=""
 	args=""
@@ -1043,6 +1177,10 @@ cmd_source() {
 		case "$2" in *[!A-Za-z0-9_]*) die "not a MaxMind license key: it holds letters, digits and _ only" ;; esac
 		MM_ACCOUNT="$1"; MM_KEY="$2"
 		;;
+	ip2location:1)
+		case "$1" in *[!A-Za-z0-9_-]*) die "not an IP2Location download token: it holds letters, digits, _ and - only" ;; esac
+		IP2L_TOKEN="$1"
+		;;
 	*:0) ;;
 	*) die "$usage" ;;
 	esac
@@ -1051,14 +1189,20 @@ cmd_source() {
 	split_words $words
 	kinds="country"
 	if [ -n "$asns$asx" ] || [ -f "$(list_file asn "$old")" ]; then kinds="country asn"; fi
+	source_force=""
+	# Check a newly given token against IP2Location, even if lists are stored.
+	[ "$new" = ip2location ] && [ $# -eq 1 ] && source_force=force
 	for kind in $kinds; do
-		download "$kind"
+		download "$kind" "$source_force"
 		[ $? -eq 1 ] && die "no $kind list from $new: still using $old"
 	done
 	[ "$mode" = off ] || apply_mode "$mode" "$words" check "$force"
 	if [ $# -eq 2 ]; then
 		set_conf MAXMIND_ACCOUNT_ID "$MM_ACCOUNT"
 		set_conf MAXMIND_LICENSE_KEY "$MM_KEY"
+	fi
+	if [ "$new" = ip2location ] && [ $# -eq 1 ]; then
+		set_conf IP2LOCATION_TOKEN "$IP2L_TOKEN"
 	fi
 	set_conf SOURCE "$new"
 	if [ "$old" != "$new" ]; then

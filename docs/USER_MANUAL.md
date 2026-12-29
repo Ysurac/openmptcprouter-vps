@@ -258,6 +258,22 @@ only, and they are never passed on a command line. The daily update first fetche
 (MaxMind's checksum) and downloads the zip only when a new edition is out, well within MaxMind's
 daily download limit. The lists are converted to DB-IP's format, so every command works the same.
 
+IP2Location LITE is another alternative: DB1 provides countries and the separate ASN database
+provides networks. Sign up for a free account first at
+[IP2Location](https://www.ip2location.com/register?id=lite), then download the databases from
+[IP2Location LITE downloads](https://download.ip2location.com/lite/). To let `omr-geoban` download
+them itself, copy the download token from your IP2Location account and run:
+
+```sh
+omr-geoban source ip2location YOUR_DOWNLOAD_TOKEN
+```
+
+This needs `python3` for converting the IPv4 and IPv6 CSV files. The token is stored in
+`omr-geoban.conf` (`IP2LOCATION_TOKEN`, readable by root only) and is sent in a POST request body,
+never on the command line. The daily update downloads new lists when the stored ones are a week old;
+`omr-geoban update --force` downloads them immediately. The default stays DB-IP.
+OpenMPTCProuter uses the IP2Location LITE database for IP geolocation (CC BY-SA 4.0).
+
 ## 8. Fail2ban
 
 If `FAIL2BAN=yes` (default), fail2ban is configured to watch:

@@ -411,7 +411,7 @@ geoban source nope 2> /dev/null; rc=$?
 check "an unknown source is refused" [ "$rc" != 0 ]
 sed -i 's/^SOURCE=.*/SOURCE="nope"/' "$C"
 geoban status > /dev/null 2> "$T/err"; rc=$?
-if [ "$rc" != 0 ] && grep -q 'SOURCE must be dbip or maxmind' "$T/err"; then pass "a SOURCE set by hand to nothing known stops the commands"; else fail "a SOURCE set by hand to nothing known stops the commands"; fi
+if [ "$rc" != 0 ] && grep -q 'SOURCE must be dbip, maxmind or ip2location' "$T/err"; then pass "a SOURCE set by hand to nothing known stops the commands"; else fail "a SOURCE set by hand to nothing known stops the commands"; fi
 mm source dbip 2> /dev/null; rc=$?
 check "but source fixes it" [ "$rc" = 0 ]
 unset OMR_GEOBAN_MAXMIND_URL

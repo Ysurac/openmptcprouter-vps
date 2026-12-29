@@ -66,6 +66,7 @@ MQVPN=no WIREGUARD=no SOFTETHERVPN=yes wget -O - https://www.openmptcprouter.com
 | `OMR_ADMIN` | `yes` | Install the `omr-admin` API server (needed by the router's web UI) |
 | `OMR_METRICS` | `no` | Install the metrics collector |
 | `OMR_AI` | `no` | Install the AI-assisted forecasting/decision add-on |
+| `OMR_BGP` | `no` | Install the BGP add-on (BIRD 3 and the `omr-admin` BGP module), then configured with the `omr-admin` API. Needs `OMR_ADMIN=yes`. Setting it back to `no` does not remove it |
 | `BPFTUNE` | `no` | Enable `bpftune` |
 | `SOURCES` | `no` | Build tunnel binaries from source instead of using prebuilt packages |
 | `REINSTALL` | `yes` | If `no`, the script exits early when the same version is already installed |

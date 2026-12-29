@@ -16,7 +16,7 @@ UPSTREAM6=${UPSTREAM6:-no}
 # admin left out (OPENVPN=no...) back on at every update a router triggers. A
 # switch given in the environment still wins. Only these names, only yes/no.
 OMR_INSTALL_OPTIONS=/etc/openmptcprouter-vps-admin/install-options
-OMR_OPTION_NAMES="OBFS V2RAY_PLUGIN V2RAY XRAY SHADOWSOCKS SHADOWSOCKS_GO TLS OMR_ADMIN OMR_METRICS OMR_AI MLVPN MQVPN OPENVPN OPENVPN_BONDING SOFTETHERVPN DSVPN WIREGUARD AMNEZIAWG FAIL2BAN TRAFFIC_LOG BPFTUNE NOINTERNET GRETUNNELS LANROUTES SPEEDTEST IPERF GLORYTUN_UDP GLORYTUN_TCP"
+OMR_OPTION_NAMES="OBFS V2RAY_PLUGIN V2RAY XRAY SHADOWSOCKS SHADOWSOCKS_GO TLS OMR_ADMIN OMR_METRICS OMR_AI OMR_BGP MLVPN MQVPN OPENVPN OPENVPN_BONDING SOFTETHERVPN DSVPN WIREGUARD AMNEZIAWG FAIL2BAN TRAFFIC_LOG BPFTUNE NOINTERNET GRETUNNELS LANROUTES SPEEDTEST IPERF GLORYTUN_UDP GLORYTUN_TCP"
 if [ -f "$OMR_INSTALL_OPTIONS" ]; then
 	while IFS='=' read -r _opt_name _opt_value; do
 		case "$_opt_name" in ""|*[!A-Z0-9_]*) continue ;; esac
@@ -50,6 +50,7 @@ OMR_ADMIN_PASS=${OMR_ADMIN_PASS:-$(od -vN "32" -An -tx1 /dev/urandom | tr '[:low
 OMR_ADMIN_PASS_ADMIN=${OMR_ADMIN_PASS_ADMIN:-$(od -vN "32" -An -tx1 /dev/urandom | tr '[:lower:]' '[:upper:]' | tr -d " \n")}
 OMR_METRICS=${OMR_METRICS:-no}
 OMR_AI=${OMR_AI:-no}
+OMR_BGP=${OMR_BGP:-no}
 MLVPN=${MLVPN:-yes}
 MLVPN_PASS=${MLVPN_PASS:-$(head -c 32 /dev/urandom | base64 -w0)}
 MQVPN=${MQVPN:-yes}
@@ -118,16 +119,17 @@ FASTAPI_VERSION="0.162.5"
 STARLETTE_VERSION="1.7.0"
 DSVPN_VERSION="3b99d2ef6c02b2ef68b5784bec8adfdd55b29b1a"
 DSVPN_BINARY_VERSION="0.1.4-2"
-MQVPN_VERSION="0.24.0+20261222-1"
+MQVPN_VERSION="0.25.0+20261224-1"
 OPENVPN_BINARY_VERSION="2.7.10+mptcp.20261214.g7699fed~trixie"
-# The Debian packaging of the source build (SOURCES=yes): Debian's own since
-# 3.22-2 needs debhelper 14, which Debian 13 has only in trixie-backports
+# The Debian packaging of the source build, which builds the upstream release
+# of IPERF_BINARY_VERSION with it: Debian's own since 3.22-2 needs debhelper 14,
+# which Debian 13 has only in trixie-backports
 IPERF_VERSION="3.22-0.1"
 # Debian forky's iperf3-client and libiperf0, installed on Debian 13
 IPERF_BINARY_VERSION="3.22.2-1"
-V2RAY_VERSION="5.54.2"
+V2RAY_VERSION="5.57.2"
 V2RAY_PLUGIN_VERSION="4.43.0"
-XRAY_VERSION="26.11.9"
+XRAY_VERSION="26.12.22"
 EASYRSA_VERSION="3.2.2"
 #SHADOWSOCKS_VERSION="7407b214f335f0e2068a8622ef3674d868218e17"
 #if [ "$UPSTREAM" = "yes" ] || [ "$UPSTREAM6" = "yes" ]; then
@@ -148,7 +150,7 @@ VPSURL="https://www.openmptcprouter.com/"
 REPO="repo.openmptcprouter.com"
 CHINA=${CHINA:-no}
 
-OMR_VERSION="0.1105-rolling-test"
+OMR_VERSION="0.1106-rolling-test"
 
 DIR=$( pwd )
 #"
@@ -266,6 +268,49 @@ omr_admin_from_github() {
 	fi
 	rm -rf "$_admin_tmp"
 	echo "Error: could not install omr-admin ${OMR_ADMIN_VERSION} from GitHub" >&2
+	return 1
+}
+
+# Build iperf3 (the upstream release of IPERF_BINARY_VERSION, with the Debian
+# packaging of IPERF_VERSION) and install it: SOURCES=yes, and where Debian
+# forky's build (glibc >= 2.38, libssl3t64) can't be installed. The releases'
+# own iperf3, 3.9 on Ubuntu 22.04 and 3.12 on Debian 12, lets a client crash
+# the server or exhaust its memory (CVE-2026-148288, CVE-2026-71217...).
+# Nothing to do when that version is installed already: omr-update runs this
+# script at every update. Called as an `if` condition, so set -e is off:
+# every step is chained. Returns 1 when it could not be built or installed,
+# e.g. where there is no debhelper 13 (Debian 10, Ubuntu 20.04).
+iperf3_from_source() {
+	_iperf_upstream="${IPERF_BINARY_VERSION%-*}"
+	_iperf_version="${_iperf_upstream}-0.1"
+	# The status too: a removed package that left its conffiles has a version
+	[ "$(dpkg-query -W -f='${Status} ${Version}' iperf3 2>/dev/null)" = "install ok installed ${_iperf_version}" ] &&
+		[ "$(dpkg-query -W -f='${Status} ${Version}' libiperf0 2>/dev/null)" = "install ok installed ${_iperf_version}" ] && return 0
+	_iperf_tmp=$(mktemp -d) || return 1
+	_iperf_src="$_iperf_tmp/iperf-${_iperf_upstream}"
+	# build-essential first: mk-build-deps installs its dummy package with
+	# "apt-get -f install", whose resolver (apt 3.0, Debian 13) removed the
+	# dummy rather than install build-essential, and nothing was installed.
+	# iperf3-client is removed last, once the build succeeded: it refuses an
+	# iperf3 older than Debian's (dpkg -r returns 0 when it is not installed).
+	if apt-get -y install xz-utils devscripts equivs build-essential &&
+		wget -O "$_iperf_tmp/iperf.tar.gz" "https://github.com/esnet/iperf/releases/download/${_iperf_upstream}/iperf-${_iperf_upstream}.tar.gz" &&
+		tar xzf "$_iperf_tmp/iperf.tar.gz" -C "$_iperf_tmp" &&
+		wget --waitretry=1 --read-timeout=20 --timeout=15 -t 5 --no-dns-cache -O "$_iperf_tmp/iperf3.debian.tar.xz" "https://www.openmptcprouter.com/debian/iperf3_${IPERF_VERSION}.debian.tar.xz" &&
+		tar xJf "$_iperf_tmp/iperf3.debian.tar.xz" -C "$_iperf_src" &&
+		sed -i "1s/(.*)/(${_iperf_version})/" "$_iperf_src/debian/changelog" &&
+		echo "Install iperf3 dependencies..." &&
+		(cd "$_iperf_src" && mk-build-deps --install --tool "apt-get -o Debug::pkgProblemResolver=yes --no-install-recommends -y") &&
+		echo "Build iperf3 package...." &&
+		(cd "$_iperf_src" && dpkg-buildpackage -b -us -uc >/dev/null 2>&1) &&
+		echo "Install iperf3 package..." &&
+		dpkg -r iperf3-client &&
+		dpkg -i "$_iperf_tmp/libiperf0_${_iperf_version}_${ARCH}.deb" "$_iperf_tmp/iperf3_${_iperf_version}_${ARCH}.deb"; then
+		rm -rf "$_iperf_tmp"
+		return 0
+	fi
+	rm -rf "$_iperf_tmp"
+	echo "Error: could not build iperf3 ${_iperf_upstream}" >&2
 	return 1
 }
 
@@ -1012,14 +1057,14 @@ elif [ "$KERNEL" = "6.18" ] || [ "$KERNEL" = "7.3" ]; then
 	#set_grub_default_kernel "${KERNEL_VERSION}" "${PSABI}-xanmod"
 	# 20260730 was built for x86-64-v3 under every name: its x64v1 and x64v2
 	# packages did not boot on a CPU without AVX2 (Ysurac/openmptcprouter#4407)
-	KERNEL_VERSION="6.18.70"
-	KERNEL_REV="20261223"
+	KERNEL_VERSION="6.18.71"
+	KERNEL_REV="20261228"
 	# The GitHub release of this build, for when ${VPSURL}kernel/ lacks it
-	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261223-50-8030cfb/"
+	KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261228-52-8030cfb/"
 	if [ "$KERNEL" = "7.3" ]; then
-		KERNEL_VERSION="7.3.10"
-		KERNEL_REV="20261223"
-		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261223-51-d718b78/"
+		KERNEL_VERSION="7.3.11"
+		KERNEL_REV="20261228"
+		KERNEL_RELEASE_URL="https://github.com/Ysurac/linux/releases/download/omr-kernel-20261228-53-d718b78/"
 	fi
 	#if [ "$CHINA" = "yes" ]; then
 	#	wget -O /tmp/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb https://sourceforge.net/projects/xanmod/files/releases/lts/${KERNEL_VERSION}-xanmod1/${KERNEL_VERSION}-${PSABI}-xanmod1/linux-image-${KERNEL_VERSION}-${PSABI}-xanmod1_${KERNEL_VERSION}-${PSABI}-xanmod1-${KERNEL_REV}_amd64.deb
@@ -1095,38 +1140,11 @@ if [ "$IPERF" = "yes" ] && [ "$CHINA" != "yes" ]; then
 	#chmod 644 /lib/systemd/system/iperf3.service
 	echo "Install iperf3"
 	[ "$ARCH" = "amd64" ] && apt-get -y remove omr-iperf3 omr-libiperf0 >/dev/null 2>&1
-	if [ "$SOURCES" = "yes" ]; then
-		apt-get -y remove iperf3 libiperf0
-		# build-essential first: mk-build-deps installs its dummy package with
-		# "apt-get -f install", whose resolver (apt 3.0, Debian 13) removed the
-		# dummy rather than install build-essential, and nothing was installed
-		apt-get -y install xz-utils devscripts equivs build-essential
-		# Upstream version, without the Debian revision
-		IPERF_SOURCE_VERSION="${IPERF_VERSION%-*}"
-		cd /tmp
-		rm -rf iperf-${IPERF_SOURCE_VERSION}
-		wget https://github.com/esnet/iperf/releases/download/${IPERF_SOURCE_VERSION}/iperf-${IPERF_SOURCE_VERSION}.tar.gz
-		tar xzf iperf-${IPERF_SOURCE_VERSION}.tar.gz
-		cd iperf-${IPERF_SOURCE_VERSION}
-		wget --waitretry=1 --read-timeout=20 --timeout=15 -t 5 --continue --no-dns-cache https://www.openmptcprouter.com/debian/iperf3_${IPERF_VERSION}.debian.tar.xz
-		tar xJf iperf3_${IPERF_VERSION}.debian.tar.xz
-		sleep 1
-		echo "Install iperf3 dependencies..."
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		mk-build-deps --install --tool "apt-get -o Debug::pkgProblemResolver=yes --no-install-recommends -y"
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		echo "Build iperf3 package...."
-		dpkg-buildpackage -b -us -uc >/dev/null 2>&1
-		rm -f /var/lib/dpkg/lock
-		rm -f /var/lib/dpkg/lock-frontend
-		cd /tmp
-		echo "Install iperf3 package..."
-		dpkg -i iperf3_*.deb libiperf0_*.deb >/dev/null 2>&1
-		rm -rf iperf-${IPERF_SOURCE_VERSION}
-		rm -f iperf* libiperf*
-	elif [ "$ID" = "debian" ] && [ "$VERSION_ID" = "13" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; }; then
+	IPERF_DEB=no
+	[ "$ID" = "debian" ] && [ "$VERSION_ID" = "13" ] && { [ "$ARCH" = "amd64" ] || [ "$ARCH" = "arm64" ]; } && IPERF_DEB=yes
+	if { [ "$SOURCES" = "yes" ] || [ "$IPERF_DEB" = "no" ]; } && iperf3_from_source; then
+		echo "iperf3 built from source"
+	elif [ "$IPERF_DEB" = "yes" ]; then
 		# Debian forky's build, it installs as is on trixie (glibc >= 2.38,
 		# libssl3t64). Both packages are asked for: iperf3-client alone would
 		# keep trixie's libiperf0 3.18. Since 3.22-8 the binary is in
@@ -1565,7 +1583,7 @@ if [ "$OMR_ADMIN" = "yes" ]; then
 		mkdir -p /usr/share/omr-admin
 		wget -O /usr/share/omr-admin/omr_metrics.py https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/omr_metrics.py
 	fi
-	# omr_bgp.py, installed by install_omr-bgp.sh only, was never updated:
+	# omr_bgp.py, once installed by install_omr-bgp.sh, was never updated:
 	# its fixes stayed out of every VPS but by running that script again,
 	# which restarts bird. Checked before it replaces the live one.
 	if [ -f /usr/share/omr-admin/omr_bgp.py ]; then
@@ -1575,6 +1593,14 @@ if [ "$OMR_ADMIN" = "yes" ]; then
 		else
 			rm -f /usr/share/omr-admin/omr_bgp.py.new
 		fi
+	elif [ "$OMR_BGP" = "yes" ]; then
+		# First install only: the script restarts bird, which drops the BGP
+		# sessions. A failure does not stop the install, the next run retries.
+		if ! wget -O /tmp/install_omr-bgp.sh https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/install_omr-bgp.sh \
+		    || ! OMR_ADMIN_VERSION="${OMR_ADMIN_VERSION}" bash /tmp/install_omr-bgp.sh; then
+			echo "WARNING: BGP add-on not installed, run the installer again to retry"
+		fi
+		rm -f /tmp/install_omr-bgp.sh
 	fi
 	if [ "$OMR_AI" = "yes" ]; then
 		wget -O /tmp/install_omr-ai.sh https://raw.githubusercontent.com/Ysurac/openmptcprouter-vps-admin/${OMR_ADMIN_VERSION}/install_omr-ai.sh

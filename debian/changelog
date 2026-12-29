@@ -1,3 +1,19 @@
+omr-server (0.1106) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.71 build 20261228
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.11 build 20261228
+    * debian9-x86_64.sh: update Xray to 26.12.22, debian/control: depend on it. A router with an older Xray and mux enabled (off by default) on a Trojan, Shadowsocks or SOCKS outbound can't connect through it anymore: disable mux there or update the router. VLESS and VMess are not affected
+    * debian9-x86_64.sh: update V2Ray to 5.57.2, debian/control: depend on it. Since 5.56.0 V2Ray uses MPTCP only where "mptcp": true is set: the tunnel inbounds of v2ray-server.json have it, and the installer adds it to a configuration without any
+    * debian9-x86_64.sh: update MQVPN to 0.25.0+20261224-1 (MQVPN_VERSION, from 0.24.0+20261222-1), amd64 and arm64, debian/control: depend on it. Its datagram queue is limited by how long a packet waits (40 ms), not by 256 KiB, so fast paths no longer drop a TCP flow's bursts; a connection can use path IDs up to 255 (was 128); a datagram the kernel drops on its way out (firewall, no buffer) counts as lost instead of closing the connection; the server replies from the address the client sent to, for a VPS with several addresses; an oversized CONNECT-IP capsule closes the connection. libmqvpn4 keeps its name and server.json its format
+    * debian9-x86_64.sh: install iperf3 3.22.2-1 (IPERF_BINARY_VERSION, from 3.22-0.1; CVE-2026-148288) on Debian 13 amd64 and arm64: Debian forky's iperf3-client and libiperf0. iperf3 is now a transitional package that deletes the iperf3 user and disables its service, so it is removed, and the installer sets up the user and iperf3.service (iperf3.service.in) itself. The OMR repository pin follows (iperf3-client instead of iperf3)
+    * debian9-x86_64.sh: the iperf3 source build (SOURCES=yes) builds 3.22.2 (CVE-2026-148288), the upstream release of IPERF_BINARY_VERSION, instead of 3.22, and replaces iperf3-client. It is also used where Debian forky's iperf3 can't be installed (Debian 12, Ubuntu 22.04), whose own iperf3 is vulnerable. A failed build no longer stops the install: the packaged iperf3 is installed. It no longer deletes the dpkg locks nor /tmp/iperf*
+    * debian9-x86_64.sh: install FastAPI 0.162.5 (from 0.115.11) and Starlette 1.7.0 (STARLETTE_VERSION) with pip where Debian 13's packages are not used (Debian 12, Ubuntu 22.04), for the fixes of CVE-2026-48710 and CVE-2026-54283. Python 3.9 and older have no such releases and keep the newest FastAPI they can take
+    * debian9-x86_64.sh: new OMR_BGP switch (no by default): OMR_BGP=yes installs the BGP add-on (install_omr-bgp.sh of omr-admin: BIRD 3 and omr_bgp) when it is not there yet, and is kept across updates. A failure does not stop the install, the next run tries again
+    * debian/control: recommend iperf3-client, or iperf3
+    * omr-uninstall.sh: remove the iperf3.service the installer adds
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Mon, 28 Dec 2026 00:00:00 +0100
+
 omr-server (0.1105) unstable; urgency=medium
 
     * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.70 build 20261223

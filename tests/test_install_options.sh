@@ -70,5 +70,27 @@ mv "$T/out" "$T/install-options"
 assert_eq "and read back" "no yes" "$(run)"
 
 echo
+echo "== OMR_BGP installs the add-on once, a failure does not stop the install =="
+sed -n '/^\tif \[ -f \/usr\/share\/omr-admin\/omr_bgp.py \]; then$/,/^\tfi$/p' "$INSTALLER" \
+    | sed "s|/tmp/|$T/|g; s|/usr/share/omr-admin|$T/admin|g" > "$T/bgp.sh"
+mkdir "$T/admin"
+# bgp OMR_BGP wget-status script-status: what ran, "end" when set -e let it finish
+bgp() {
+    OMR_BGP=$1 WGET=$2 SCRIPT=$3 OMR_ADMIN_VERSION=abc sh -c "set -e
+        wget() { echo \"wget \${3##*/}\"; echo x > \"\$2\"; return \$WGET; }
+        bash() { echo \"run \$OMR_ADMIN_VERSION\"; return \$SCRIPT; }
+        python3() { return 0; }
+        . '$T/bgp.sh'; echo end" | tr '\n' ' '
+}
+W="WARNING: BGP add-on not installed, run the installer again to retry"
+assert_eq "saved across updates" "yes" "$(grep -q '^OMR_OPTION_NAMES=.* OMR_BGP ' "$INSTALLER" && echo yes)"
+assert_eq "no: nothing installed" "end " "$(bgp no 0 0)"
+assert_eq "yes: script run, same omr-admin version" "wget install_omr-bgp.sh run abc end " "$(bgp yes 0 0)"
+assert_eq "download failure" "wget install_omr-bgp.sh $W end " "$(bgp yes 1 0)"
+assert_eq "script failure" "wget install_omr-bgp.sh run abc $W end " "$(bgp yes 0 1)"
+touch "$T/admin/omr_bgp.py"
+assert_eq "already there: module updated, bird left alone" "wget omr_bgp.py end " "$(bgp yes 0 0)"
+
+echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

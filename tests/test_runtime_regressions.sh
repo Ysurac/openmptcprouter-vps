@@ -632,5 +632,26 @@ copy_file "$TMPDIR/missing" "$TMPDIR/dest" 2>/dev/null \
     && fail "copy_file succeeds on a missing source" || pass "copy_file fails on a missing source"
 
 echo
+echo "== iperf3 source build =="
+sed -n '/^iperf3_from_source() {$/,/^}$/p' "$SCRIPT_DIR/../debian9-x86_64.sh" > "$TMPDIR/iperf_src.sh"
+# iperf_src INSTALLED-STATUS BUILD-STATUS: the build and dpkg steps run, the status
+iperf_src() {
+    STATUS=$1 BUILD=$2 IPERF_BINARY_VERSION=3.22.2-1 IPERF_VERSION=3.22-0.1 ARCH=amd64 TMPDIR="$TMPDIR" sh -c '
+        dpkg-query() { echo "$STATUS"; }
+        apt-get() { :; }; wget() { :; }; sed() { :; }; mk-build-deps() { :; }
+        tar() { mkdir -p "$_iperf_src/debian"; }
+        dpkg-buildpackage() { echo build >&3; return $BUILD; }
+        dpkg() { echo "dpkg $1 ${2##*/}" >&3; }
+        exec 3>&1; . "$TMPDIR/iperf_src.sh"
+        if iperf3_from_source >/dev/null 2>&1; then echo ok; else echo failed; fi' | tr '\n' ' '
+}
+[ "$(iperf_src 'install ok installed 3.22.2-0.1' 0)" = "ok " ] \
+    && pass "iperf3 already built is not built again" || fail "iperf3 already built is built again"
+[ "$(iperf_src 'deinstall ok config-files 3.22.2-0.1' 0)" = "build dpkg -r iperf3-client dpkg -i libiperf0_3.22.2-0.1_amd64.deb ok " ] \
+    && pass "iperf3-client is removed before the built iperf3 is installed" || fail "wrong iperf3 source install steps"
+[ "$(iperf_src '' 1)" = "build failed " ] \
+    && pass "a failed iperf3 build leaves the installed packages alone" || fail "a failed iperf3 build touches the installed packages"
+
+echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

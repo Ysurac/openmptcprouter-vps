@@ -19,6 +19,26 @@
             "uPSKStorePath": "/etc/shadowsocks-go/upsks.json"
         }
     ],
+    "dns": [
+        {
+            "name": "sys",
+            "type": "system"
+        }
+    ],
+    "router": {
+        "routes": [
+            {
+                "name": "no-loopback",
+                "client": "reject",
+                "toPrefixes": [
+                    "0.0.0.0/8",
+                    "127.0.0.0/8",
+                    "::/128",
+                    "::1/128"
+                ]
+            }
+        ]
+    },
     "stats": {
         "enabled": true
     },

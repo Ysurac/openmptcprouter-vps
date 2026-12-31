@@ -166,6 +166,7 @@
 		}
 	],
 	"routing": {
+		"domainStrategy": "IPOnDemand",
 		"rules": [
 			{
 				"type": "field",

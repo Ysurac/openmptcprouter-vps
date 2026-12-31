@@ -149,6 +149,45 @@ if command -v python3 > /dev/null; then
     assert_eq "every line is valid JSON" "ok" \
         "$(python3 -c 'import json,sys; [json.loads(l) for l in sys.stdin]; print("ok")' < "$OUT" 2>&1 | tail -1)"
 fi
+kill -- -"$PID" 2> /dev/null
+
+# The same events with room for one flow from NEW to DESTROY: the second NEW
+# starts the table over, the way leaked entries are cleared once there are more
+# than nf_conntrack_max. The flow it forgot is still logged, under the user its
+# IP has at DESTROY.
+echo
+echo "== flows remembered from NEW to DESTROY are capped =="
+export MARK="$TMPDIR/capped"
+mkdir -p "$MARK"
+OUT="$TMPDIR/out.capped"
+OMR_TRAFFIC_LOG_MAX_FLOWS=1 OMR_TRAFFIC_LOG_ETC="$ETC" PATH="$FAKE_BIN:$PATH" setsid sh "$SCRIPT" > "$OUT" 2>&1 &
+PID=$!
+for _ in $(seq 100); do
+    [ -e "$MARK/done" ] && [ "$(wc -l < "$OUT")" -ge 8 ] && break
+    "$REAL_SLEEP" 0.1
+done
+"$REAL_SLEEP" 0.3
+assert_line "a forgotten flow is still logged, with the user at DESTROY" \
+    '{"server": "mqvpn", "network": "udp", "clientAddress": "10.255.220.2:35891", "username": "carol", "targetAddress": "9.9.9.9:53", "nl2r": 60, "nr2l": 120}'
+assert_line "the flow stored after the reset keeps its user" \
+    '{"server": "mqvpn", "network": "tcp", "clientAddress": "198.51.100.7:40000", "username": "bob", "targetAddress": "10.255.220.3:8080", "nl2r": 400, "nr2l": 3000}'
+assert_eq "nothing lost" "8" "$(wc -l < "$OUT" | tr -d ' ')"
+
+kill -- -"$PID" 2> /dev/null
+
+# conntrack -E gone (killed when memory ran out): the journal readers kept the
+# pipe open, so the unit stayed active without logging a flow, and was never
+# restarted. The whole script has to end, for systemd to start it again.
+echo
+echo "== the script ends with conntrack =="
+printf '#!/bin/sh\nexit 1\n' > "$FAKE_BIN/conntrack"
+OMR_TRAFFIC_LOG_ETC="$ETC" PATH="$FAKE_BIN:$PATH" setsid sh "$SCRIPT" > /dev/null 2>&1 &
+PID=$!
+for _ in $(seq 50); do
+    kill -0 "$PID" 2> /dev/null || break
+    "$REAL_SLEEP" 0.1
+done
+assert_eq "a dead conntrack ends the script" "ended" "$(kill -0 "$PID" 2> /dev/null && echo running || echo ended)"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

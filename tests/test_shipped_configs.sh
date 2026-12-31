@@ -228,6 +228,28 @@ for f in xray-server.json v2ray-server.json; do
     fi
 done
 
+# The rules above only see an IP: without IPOnDemand a name resolving to
+# 127.0.0.1 passed them (IPIfNonMatch: still for a user with a GRE rule).
+[ "$(jq -r '.routing.domainStrategy' v2ray-server.json)" = IPOnDemand ] \
+    && pass "v2ray-server.json: names are resolved before the loopback rule" \
+    || fail "v2ray-server.json: domainStrategy is not IPOnDemand, a name resolving to 127.0.0.1 reaches the loopback"
+if jq -e '(.dns | length > 0) and (.router.routes[0] | .client == "reject" and has("fromServers") == false
+          and (.toPrefixes | index("127.0.0.0/8") != null and index("::1/128") != null))' shadowsocks-go.server.json >/dev/null; then
+    pass "shadowsocks-go.server.json: loopback is rejected"
+else
+    fail "shadowsocks-go.server.json: loopback is not rejected"
+fi
+if grep -q -- '--manager-address /run/' shadowsocks-libev-manager@.service.in; then
+    pass "ss-manager listens on a unix socket"
+else
+    fail "ss-manager is on the loopback, which ss-server relays UDP to for any user"
+fi
+if grep -F "printf '[outbound_block_list]" "$INSTALLER" | grep -F '\n127.0.0.0/8\n' | grep -qF 'local.acl'; then
+    pass "the installer blocks loopback in shadowsocks-libev's ACL"
+else
+    fail "the installer does not block loopback in shadowsocks-libev's ACL"
+fi
+
 # ── 5. files the runtime appends to ────────────────────────────────────────
 # omr-admin rewrites /etc/sysctl.d/90-shadowsocks.conf (POST /settings, the
 # MPTCP block) and /etc/openvpn/tun0.conf (the client2client sync) by reading
@@ -288,7 +310,10 @@ else
     fail "written in place, where omr-admin's sync can read it half-written:"
     printf '         %s\n' "$inplace"
 fi
-if uncommented | grep -q 'mv -f /etc/openvpn/\.tun0\.conf\.new /etc/openvpn/tun0\.conf'; then
+# install_file's fetch_file and copy_file write DEST.tmp.$$ and rename it
+if uncommented | grep -qE 'install_file [^ ]+ /etc/openvpn/tun0\.conf$' &&
+    grep -A4 '^fetch_file()' "$INSTALLER" | grep -q 'mv -f' &&
+    grep -A4 '^copy_file()' "$INSTALLER" | grep -q 'mv -f'; then
     pass "the new file is renamed into place"
 else
     fail "no rename of a temporary file onto /etc/openvpn/tun0.conf"

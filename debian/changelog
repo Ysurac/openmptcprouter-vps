@@ -1,3 +1,105 @@
+omr-server (0.1106) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.71 build 20261228
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.11 build 20261228
+    * debian9-x86_64.sh: update Xray to 26.12.22, debian/control: depend on it. A router with an older Xray and mux enabled (off by default) on a Trojan, Shadowsocks or SOCKS outbound can't connect through it anymore: disable mux there or update the router. VLESS and VMess are not affected
+    * debian9-x86_64.sh: update V2Ray to 5.57.2, debian/control: depend on it. Since 5.56.0 V2Ray uses MPTCP only where "mptcp": true is set: the tunnel inbounds of v2ray-server.json have it, and the installer adds it to a configuration without any
+    * debian9-x86_64.sh: update MQVPN to 0.25.0+20261224-1 (MQVPN_VERSION, from 0.24.0+20261222-1), amd64 and arm64, debian/control: depend on it. Its datagram queue is limited by how long a packet waits (40 ms), not by 256 KiB, so fast paths no longer drop a TCP flow's bursts; a connection can use path IDs up to 255 (was 128); a datagram the kernel drops on its way out (firewall, no buffer) counts as lost instead of closing the connection; the server replies from the address the client sent to, for a VPS with several addresses; an oversized CONNECT-IP capsule closes the connection. libmqvpn4 keeps its name and server.json its format
+    * debian9-x86_64.sh: install iperf3 3.22.2-1 (IPERF_BINARY_VERSION, from 3.22-0.1; CVE-2026-148288) on Debian 13 amd64 and arm64: Debian forky's iperf3-client and libiperf0. iperf3 is now a transitional package that deletes the iperf3 user and disables its service, so it is removed, and the installer sets up the user and iperf3.service (iperf3.service.in) itself. The OMR repository pin follows (iperf3-client instead of iperf3)
+    * debian9-x86_64.sh: the iperf3 source build (SOURCES=yes) builds 3.22.2 (CVE-2026-148288), the upstream release of IPERF_BINARY_VERSION, instead of 3.22, and replaces iperf3-client. It is also used where Debian forky's iperf3 can't be installed (Debian 12, Ubuntu 22.04), whose own iperf3 is vulnerable. A failed build no longer stops the install: the packaged iperf3 is installed. It no longer deletes the dpkg locks nor /tmp/iperf*
+    * debian9-x86_64.sh: install FastAPI 0.162.5 (from 0.115.11) and Starlette 1.7.0 (STARLETTE_VERSION) with pip where Debian 13's packages are not used (Debian 12, Ubuntu 22.04), for the fixes of CVE-2026-48710 and CVE-2026-54283. Python 3.9 and older have no such releases and keep the newest FastAPI they can take
+    * debian9-x86_64.sh: new OMR_BGP switch (no by default): OMR_BGP=yes installs the BGP add-on (install_omr-bgp.sh of omr-admin: BIRD 3 and omr_bgp) when it is not there yet, and is kept across updates. A failure does not stop the install, the next run tries again
+    * debian/control: recommend iperf3-client, or iperf3
+    * omr-uninstall.sh: remove the iperf3.service the installer adds
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Mon, 28 Dec 2026 00:00:00 +0100
+
+omr-server (0.1105) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.70 build 20261223
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.10 build 20261223
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261223 (b9ba46b): /bgp/prefix (a public IPv4 prefix routed to a router through MQVPN without NAT, an IPv6 one through its 6in4 tunnel), LANs overlapping the VPS's own networks refused, ss-manager reached on its unix socket, random V2Ray/Xray IDs for new users, a broken omr-bgp.json keeps what is live, daily backups of omr-admin-config.json
+    * debian9-x86_64.sh: update MQVPN to 0.24.0+20261222-1 (MQVPN_VERSION, from 0.24.0+20261218-1), amd64 and arm64: routed mode, a router's LAN prefixes routed to its tunnel (user_routes, set_user_routes at runtime), prefixes overlapping the tunnel pool or shorter than /8 (/16 in IPv6) refused
+    * debian/control: depend on omr-vps-admin 0.19+20261223 or later and on mqvpn 0.24.0+20261222-1
+    * nftables/omr.nft: new chain bgp_forward, empty by default, jumped to from the forward chain: omr_bgp (omr-admin 0.19+20261223 or later, /bgp/prefix) fills it to let inbound traffic reach a public IPv4 prefix routed to a router's MQVPN tunnel without NAT, which the trailing reject refused
+    * security: proxy users no longer reach the VPS's loopback services: shadowsocks-go.server.json rejects it (its users API gave every user's key), v2ray-server.json resolves names before its loopback rules (domainStrategy IPOnDemand, set on an existing config too: a name resolving to 127.0.0.1 passed), shadowsocks-libev's local.acl gets an outbound_block_list
+    * security: shadowsocks-libev-manager@.service: ss-manager listens on /run/shadowsocks-libev/manager.sock instead of 127.0.0.1:8839/udp, which the ACL does not cover. Needs omr-admin 0.19+20261223 or later: an older one can't add, remove or read the traffic of Shadowsocks-libev users
+    * security: omr-service no longer routes to a router a LAN overlapping the VPS's own networks (its interfaces' but the tunnels', its default gateway, its DNS servers)
+    * omr-reserved-ports: stop with an error when its work files can't be written (/tmp full): it found no port, cleared net.ipv4.ip_local_reserved_ports and removed 99-omr-reserved-ports.conf
+    * omr-uninstall.sh: remove AmneziaWG (service, keys and configuration, saved in the backup first, DKMS module, tools)
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Wed, 23 Dec 2026 00:00:00 +0100
+
+omr-server (0.1104) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.68 build 20261218
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.9 build 20261218
+    * debian9-x86_64.sh: update openvpn to 2.7.10+mptcp.20261214.g7699fed (OPENVPN_BINARY_VERSION, from 2.7.8), the OMR MPTCP build for Debian 13 amd64 and arm64. Its download file name now keeps "~trixie" like the package version (2.7.8 was published as ".trixie"), so the installer no longer rewrites it
+    * debian9-x86_64.sh: updates restart openvpn@bonding1 to 8 (OPENVPN_BONDING=yes) along with tun0 and tun1, so an openvpn upgrade reaches them instead of leaving them on the old binary until the next reboot
+    * omr-service: a routed MQVPN user's LAN (mqvpn_routed) is routed to mqvpn0 itself, which sends it to the session that last sent from it, so the two routers of an HA pair can share one LAN (a route via one of them was replaced by the other one's every 10 s); another user's same LAN is left out
+    * nftables/omr.nft: masquerade a router's LAN in the rest of 10.0.0.0/8 or in 100.64.0.0/10 (a routed MQVPN LAN the router does not masquerade) when it comes from a tunnel; a VPS's own 10/8 address (a cloud private network) is not touched
+    * debian9-x86_64.sh: update MQVPN to 0.24.0+20261218-1 (MQVPN_VERSION, from 0.22.0), amd64 and arm64; libmqvpn4 keeps its name
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261218 (39d6c8d): /mqvpn_routed (a router's LANs routed through MQVPN, HA pairs sharing one LAN through lan_group), /firewall_rules, the administrator's username on /firewall* and /backup* to act on a router's, MQVPN user_routes written again at startup and on re-enable and dropped with a removed user, /bgp refuses a scoped IPv6 address, /backuppost under the config lock, metrics clamp and clock skew fixes
+    * debian9-x86_64.sh: python3-aiofiles no longer installed, omr-admin does not use it
+    * debian/control: depend on omr-vps-admin 0.19+20261218 or later
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Fri, 18 Dec 2026 00:00:00 +0100
+
+omr-server (0.1103) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.67 build 20261207
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.8 build 20261207
+    * debian9-x86_64.sh: install AmneziaWG (opt-in with AMNEZIAWG=yes, kept once chosen), for the routers' MPTCP over VPN when DPI blocks WireGuard: the kernel module through DKMS for every kernel with headers and the awg tools, built again only when their version changes; wg-awg0 listens on 65313 with 10.255.245.1/24 and this server's own random obfuscation (Jc, Jmin, Jmax, S1, S2, H1 to H4)
+    * shorewall4/snat, nftables/omr.nft: masquerade 10.255.245.0/24, the AmneziaWG clients
+    * debian9-x86_64.sh: update omr_bgp.py when installed (checked before it replaces the live one). Only install_omr-bgp.sh wrote it, so its fixes never reached a VPS but by running that script again, which restarts bird
+    * Update MQVPN to 0.22.0+20261208-1 (MQVPN_VERSION), from 0.19.2 through 0.20 and 0.21: post-quantum hybrid key exchange (X25519MLKEM768) when both ends run 0.21 or later, per-flow queues when the paths are full (the largest flow loses packets first), redundant mode duplicates dropped by the server (needs 0.22 on both ends), reorder on its own Context ID (a router still on an older mqvpn connects without reorder), ICMP error and rate-limit fixes, xquic fixes (dead-path resend, PMTUD, scheduler cost). The OMR debs are still mqvpn and libmqvpn4; the mqvpn package now creates a "mqvpn" group and ships mqvpnctl and mqvpn-server-info
+    * debian/control: depend on mqvpn 0.22.0+20261208-1
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261208 (5f6ff40): /amneziawg (wg-awg0, its peers kept per user, its settings in /config), WireGuard and AmneziaWG preshared keys, /vpnips stale and MQVPN session addresses taken over, /remove_user answers partial when a service kept the user, /token 503 on an unreadable config, /vxlan reserves AmneziaWG's port, startup work once per worker, BGP retry every 5 min, metrics damped trend with an MLP correction and per-user JSON storage, audit fixes
+    * debian/control: depend on omr-vps-admin 0.19+20261208 or later
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Fri, 11 Dec 2026 00:00:00 +0100
+
+omr-server (0.1102) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.65 build 20261124 (every PSABI from the same day, so the x64v2 build date exception is gone)
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.6 build 20261124 (every PSABI from the same day)
+    * debian9-x86_64.sh: update omr-admin to 0.19+20261125 (5ad6079): optional omr_bgp module (public IPv4/IPv6 pools over BGP), /global_options, MQVPN automatic fixed IPs, /mptcp bbr_loss_thresh, /add_user userids up to 253; the 6in4 tunnel is a VPN interface again in its nftables rules, a service port the firewall refused is opened again at the next call, /openvpn refuses a port already taken, /add_user undoes a user ss-go, SoftEther or MQVPN did not take, audit fixes
+    * debian9-x86_64.sh: update Xray to 26.11.9 (26.10.29 was withdrawn upstream). Since 26.10.31 Xray no longer takes MPTCP from the Go default, only from tcpMptcp, which every OMR inbound sets
+    * omr-bypass: leave replies unmarked, so an SSH session or a router's tunnel from an address in the bypass list is answered the way it came in instead of out through vpn1; only words of each set's own family reach nft (one IPv6 address in the IPv4 list made it add the whole list one element at a time)
+    * omr-6in4-run: name the tunnel 6in4-user<id> (omr-6in4-user100 and up were longer than the 15 characters Linux allows, so users 100 to 253 got no IPv6); the former name is removed at start and stop, and both are in VPN_IFACES
+    * omr-geoban: read conntrack -L before /proc/net/nf_conntrack in the lockout check (the file writes IPv6 in full, so routers connected over IPv6 were never found); one download file per run, as check, asn and ranges run without the lock
+    * omr-vxlan-run: an L2 bridge another user of the same VNI made at the same time (at boot) no longer fails the start with "File exists"
+    * omr-traffic-log: end when conntrack -E does, for systemd to restart it (the journal readers kept the pipe open: the unit stayed active and logged no flow)
+    * omr-test-speed, omr-test-speedv6: remove the ss_rules ipset blocks, router-side code that never ran on the VPS
+    * debian9-x86_64.sh: print "Update mode" on updates only; write /root/wireguard-client.conf only with the VPS address, and write again one left with an empty Endpoint; drop the "If you see any error here, I really don't care" line before the Python modules install, whose failures do matter (Debian 13 installs them with apt under set -e, older releases need fastapi, starlette and python-multipart from pip for omr-admin)
+    * tests: the MaxMind checksum test failed when the real sum started with 0 (about 1 run in 16)
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Tue, 24 Nov 2026 00:00:00 +0100
+
+omr-server (0.1101) unstable; urgency=medium
+
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.64 build 20261122; its x64v2 packages are dated 20261123 (that build ran past midnight), so KERNEL_REV is set apart for that PSABI
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.5 build 20261122 (every PSABI from the same day)
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Mon, 23 Nov 2026 00:00:00 +0100
+
+omr-server (0.1100) unstable; urgency=medium
+
+    * Traffic log: where it goes is now in its own file, /etc/syslog-ng/conf.d/omr-traffic-destinations.conf (syslog-ng-omr-traffic-destinations.conf), one destination block holding one driver per line (the log file, and a commented remote syslog collector example), so destinations are added or removed without touching the filter and log path of omr-traffic.conf. The installer creates it only when it is missing, so local edits stay across updates; TRAFFIC_LOG=no and omr-uninstall.sh remove it. The user manual says so
+    * debian9-x86_64.sh: update KERNEL=7.3 to 7.3.5, build 20261117 (every PSABI from the same day, so the x64v1/x64v2 build date exception is gone)
+    * debian9-x86_64.sh: update the 6.18 kernel (the default) to 6.18.64, build 20261118
+    * debian9-x86_64.sh: the feature switches (OPENVPN, WIREGUARD, V2RAY, MLVPN, FAIL2BAN...) of a run are saved in /etc/openmptcprouter-vps-admin/install-options and reused by the next one: omr-update runs the installer with no variables, so every update a router triggered installed and enabled again what the admin had left out with FOO=no. A variable given to the installer still wins. Only known names and yes/no values are read; tests/test_install_options.sh. The user manual says so
+    * debian9-x86_64.sh: take Debian 11 (bullseye) from archive.debian.org on Debian 12 and 13
+    * debian9-x86_64.sh: every file of this repository is put in place by one install_file NAME DEST, which downloads it (LOCALFILES=no) or copies it from ${DIR} (LOCALFILES=yes): the 29 hand-written download/copy pairs could drift apart, and did (0.1080). A LOCALFILES=yes run now writes a temporary copy and renames it, as a download always did. tests/test_installer_refs.sh checks that nothing bypasses it
+    * debian9-x86_64.sh: SOURCES=yes installs omr-admin with omr_admin_from_github, the checked install the deb fallback uses, instead of its own copy of it; the existing passwords are read once for both paths. omr-admin.service.in, the same unit as the omr-vps-admin repository's, is no longer used and removed
+    * debian9-x86_64.sh: pip installs fastapi 0.115.11
+    * debian9-x86_64.sh: install omr-test-speedv6 next to omr-test-speed; omr-uninstall.sh removes it
+    * debian9-x86_64.sh: drop the amd64 branches nested in "if arm64" (shadowsocks-go, v2ray, xray), which never ran
+    * omr-traffic-log: a flow whose DESTROY event conntrack dropped under load (ENOBUFS) stayed in its memory for good. The flows it remembers from NEW to DESTROY are now capped at nf_conntrack_max, which no number of open flows can pass: beyond it the table starts over, and a flow still open is attributed when it ends, as one opened in the first second already was. tests/test_omr_traffic_log.sh covers it
+    * Remove files nothing installed nor read
+
+ -- OpenMPTCProuter <contact@openmptcprouter.com>  Tue, 17 Nov 2026 00:00:00 +0100
+
 omr-server (0.1099) unstable; urgency=medium
 
     * debian9-x86_64.sh: install build-essential before mk-build-deps where iperf3 (SOURCES=yes) and shadowsocks-libev (SOURCES=yes, or any non-amd64 VPS) are built from source: mk-build-deps installs its dummy package with "apt-get -f install", whose resolver (apt 3.0, Debian 13) removed the dummy rather than install build-essential, so the package was not built and a fresh install stopped at "ss-manager was not installed"
